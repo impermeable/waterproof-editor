@@ -51,7 +51,42 @@ import {
   acceptCompletion,
   completionKeymap,
   completionStatus,
+  currentCompletions,
+  selectedCompletionIndex,
+  setSelectedCompletion,
 } from "@codemirror/autocomplete";
+import { EditorView as CodeMirror } from "@codemirror/view";
+
+// The completion popup opens with nothing selected (`selectOnOpen: false`), so
+// that Enter at the end of a line starts a new line instead of accepting a
+// completion. Enter only accepts an entry picked with the arrow keys; Tab
+// accepts the picked entry or else the first one.
+
+/** Accepts the selected completion, or else the first one. */
+export function acceptSelectedOrFirst(view: CodeMirror): boolean {
+  if (completionStatus(view.state) !== "active") return false;
+  if (selectedCompletionIndex(view.state) === null) {
+    if (currentCompletions(view.state).length === 0) return false;
+    view.dispatch({ effects: setSelectedCompletion(0) });
+  }
+  return acceptCompletion(view);
+}
+
+/**
+ * Space commits a `\` symbol (like `\alpha` to α) when nothing is selected
+ * and the first completion is a symbol. (When a symbol is selected, its
+ * `commitCharacters` take care of that.) Always lets the space be typed.
+ */
+function commitFirstSymbolOnSpace(view: CodeMirror): boolean {
+  if (
+    completionStatus(view.state) === "active" &&
+    selectedCompletionIndex(view.state) === null &&
+    currentCompletions(view.state)[0]?.commitCharacters?.includes(" ")
+  ) {
+    acceptSelectedOrFirst(view);
+  }
+  return false;
+}
 
 function changeFirstLine(
   state: EditorState,
@@ -91,6 +126,7 @@ export const indentMoreCustom: StateCommand = ({ state, dispatch }) => {
  */
 export const keybindings: KeyBinding[] = [
   ...completionKeymap,
+  { key: "Space", run: commitFirstSymbolOnSpace },
   { key: "Mod-A", run: selectAll, preventDefault: true },
   {
     key: "ArrowLeft",
@@ -180,11 +216,10 @@ export const keybindings: KeyBinding[] = [
   {
     key: "Tab",
     run: (target) => {
-      // See if there is an active completion selected...
+      // If a completion popup is open, accept the selected or first entry.
       const status = completionStatus(target.state);
       if (status !== null) {
-        // if so, we accept the completion
-        return acceptCompletion(target);
+        return acceptSelectedOrFirst(target);
       }
       // if not, we fall back to the indent behaviour of the tab key
       return indentMoreCustom(target);

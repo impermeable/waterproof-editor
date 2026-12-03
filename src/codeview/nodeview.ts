@@ -6,7 +6,6 @@ import {
   CompletionSource,
   autocompletion,
   snippet,
-  acceptCompletion,
   completionStatus,
   hasNextSnippetField,
   nextSnippetField,
@@ -31,6 +30,7 @@ import { EditorView } from "prosemirror-view";
 import { customTheme } from "./color-scheme";
 import { renderIcon } from "../autocomplete";
 import { EmbeddedCodeMirrorEditor } from "../embedded-codemirror";
+import { acceptSelectedOrFirst } from "../embedded-codemirror/embedded-codemirror-keymap";
 import { linter, LintSource, Diagnostic, lintGutter } from "@codemirror/lint";
 import { INPUT_AREA_PLUGIN_KEY } from "../inputArea";
 import { dynamicCompletions } from "./dynamic-completions";
@@ -248,6 +248,9 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
           // after every edit, so the popup may still show older objects.)
           activateOnCompletion: (completion) =>
             this._dynamicCompletions.some((c) => c.label === completion.label),
+          // Nothing selected, so Enter at the end of a line starts a new line.
+          // See `acceptSelectedOrFirst`.
+          selectOnOpen: false,
           icons: false,
           addToOptions: [renderIcon],
           defaultKeymap: false,
@@ -260,13 +263,10 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
           {
             key: "Tab",
             run: (target: CodeMirror) => {
-              // If a completion popup is open, accept the selected completion.
-              // (Not while completions are still being looked up: then Tab
-              // moves on, like when no popup is open.)
-              if (
-                completionStatus(target.state) === "active" &&
-                acceptCompletion(target)
-              ) {
+              // If a completion popup is open, accept the selected or first
+              // entry. (Not while completions are still being looked up: then
+              // Tab moves on, like when no popup is open.)
+              if (acceptSelectedOrFirst(target)) {
                 return true;
               } else if (hasNextSnippetField(target.state)) {
                 // if there is not, but there is a next field in the snippet

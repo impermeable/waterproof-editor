@@ -120,7 +120,7 @@ describe("Tab and Enter", () => {
     );
     await askForCompletions(cm);
     // TODO: This is probably wrong behaviour: Ctrl+Space also offers every
-    // `\` symbol, ranked before the name, so Enter would insert `α` here.
+    // `\` symbol, ranked before the name, so Tab would insert `α` here.
     selectInPopup(cm, "lt_le_incl_R");
 
     press(cm, "Enter");
@@ -179,7 +179,7 @@ describe("names with spaces", () => {
     await typeKeys(cm, "By injectivity ");
     expect(popup(cm)).toEqual(["injectivity of f"]);
 
-    press(cm, "Enter");
+    press(cm, "Tab");
 
     expect(text()).toBe("By injectivity of f");
   });
@@ -188,17 +188,6 @@ describe("names with spaces", () => {
     const { cm } = mountCell(completions);
     await typeKeys(cm, "By positivity of x");
     expect(popup(cm).filter((label) => label.includes(" "))).toEqual([]);
-  });
-
-  // TODO: This is probably wrong behaviour: Enter at the end of a line
-  // accepts the popup instead of starting a new line.
-  test("Enter right after a complete name inserts the rest of the proof step", async () => {
-    const { cm, text } = mountCell(completions);
-    await typeKeys(cm, "By the definition of d");
-
-    press(cm, "Enter");
-
-    expect(text()).toBe("By the definition of d it holds that 0 = 0.");
   });
 });
 
@@ -369,6 +358,56 @@ describe("continuing a proof step whose first hole is a single word", () => {
     await typeKeys(cm, "h");
 
     expect(text()).toBe("Use x := 5 in (h).");
+  });
+});
+
+// The popup opens with nothing selected, so Enter at the end of a line starts a
+// new line, also when the popup offers something.
+describe("Enter", () => {
+  const completions = {
+    proofSteps: PROOF_STEPS,
+    symbols: SYMBOLS,
+    documentNames: [...CH3_NAMES, defined("bound_pos")],
+  };
+
+  test.each([
+    ["a proof step", "We conclude that"],
+    ["a defined name", "  & d(x, y) = b"],
+    ["the rest of a proof step", "By the definition of d"],
+    ["the rest of a proof step", "By positivity of dist_Y it holds that"],
+  ])(
+    "starts a new line while the popup offers %s: %j",
+    async (_offered, line) => {
+      const { cm, text } = mountCell(completions);
+      await typeKeys(cm, line);
+      expect(popup(cm)).not.toEqual([]);
+
+      press(cm, "Enter");
+
+      // (The new line may be indented like the line before.)
+      const [first, second] = text().split("\n");
+      expect(first).toBe(line);
+      expect(second.trim()).toBe("");
+    },
+  );
+
+  test("accepts an entry picked with the arrow keys", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By the definition of d");
+    press(cm, "ArrowDown");
+
+    press(cm, "Enter");
+
+    expect(text()).toBe("By the definition of d it holds that 0 = 0.");
+  });
+
+  test("Tab accepts the first entry without picking one", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By the definition of d");
+
+    press(cm, "Tab");
+
+    expect(text()).toBe("By the definition of d it holds that 0 = 0.");
   });
 });
 

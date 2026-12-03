@@ -12,7 +12,11 @@
  *     afterEach(() => { unmountEditors(); jest.useRealTimers(); });
  */
 import { EditorView as CodeMirror } from "@codemirror/view";
-import { Completion, currentCompletions } from "@codemirror/autocomplete";
+import {
+  Completion,
+  currentCompletions,
+  selectedCompletionIndex,
+} from "@codemirror/autocomplete";
 import { WaterproofEditor } from "../src/editor";
 import {
   ThemeStyle,
@@ -189,5 +193,7 @@ export const popup = (cm: CodeMirror) =>
 export function selectInPopup(cm: CodeMirror, label: string) {
   const index = popup(cm).indexOf(label);
   if (index < 0) throw new Error(`${label} is not in the popup`);
-  for (let i = 0; i < index; i++) press(cm, "ArrowDown");
+  // The popup opens with nothing selected; the first ArrowDown selects entry 0.
+  const selected = selectedCompletionIndex(cm.state) ?? -1;
+  for (let i = selected; i < index; i++) press(cm, "ArrowDown");
 }
