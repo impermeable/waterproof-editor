@@ -74,6 +74,15 @@ describe("dynamicCompletions", () => {
     expect(labels(result)).toEqual(CH3_NAMES.map((c) => c.label));
   });
 
+  test("offers nothing for a name that is already complete", () => {
+    expect(complete("By (definition_d")).toBeNull();
+    expect(complete("By the definition of d")).toBeNull();
+    // `d` is complete, but also the start of other names.
+    expect(complete("By (d")).not.toBeNull();
+    // On request, it is offered anyway.
+    expect(complete("By (definition_d", true)).not.toBeNull();
+  });
+
   test("works without any names that contain spaces", () => {
     const result = dynamicCompletions("apply lt_l", 10, false, [defined("x")]);
     expect(result?.from).toBe("apply ".length);

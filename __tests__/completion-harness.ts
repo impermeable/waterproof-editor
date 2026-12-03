@@ -58,6 +58,8 @@ const mounted: HTMLElement[] = [];
 /**
  * Mounts an editor whose only code cell contains `text`, with the cursor at
  * `cursor` (default: the end).
+ * Mount at most one editor per test: a second one in the same document fails
+ * (the editor's progress bar is not made for that).
  */
 export function mountCell(
   completions: Completions,

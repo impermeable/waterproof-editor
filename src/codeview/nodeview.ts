@@ -35,6 +35,10 @@ import { linter, LintSource, Diagnostic, lintGutter } from "@codemirror/lint";
 import { INPUT_AREA_PLUGIN_KEY } from "../inputArea";
 import { dynamicCompletions } from "./dynamic-completions";
 import {
+  continuationsOf,
+  proofStepContinuations,
+} from "./proof-step-continuations";
+import {
   EmptyCodePlaceholders,
   LanguageConfiguration,
   OffsetMessageSegment,
@@ -133,6 +137,20 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
       return null;
     };
 
+    // Continuations of a proof step whose first hole was filled in by hand,
+    // like `it holds that ...` after `By positivity of dist_Y`.
+    const continuations = continuationsOf(completions);
+    const continuationSource: CompletionSource = (context) => {
+      const line = context.state.doc.lineAt(context.pos);
+      return proofStepContinuations(
+        line.text.slice(0, context.pos - line.from),
+        line.text.slice(context.pos - line.from),
+        context.pos,
+        continuations,
+        this._dynamicCompletions.map((c) => c.label),
+      );
+    };
+
     // inline definition of the symbol completion source. (Used for completions of the form `\reals` for ℝ).
     const symbolCompletionSource: CompletionSource = (
       context: CompletionContext,
@@ -224,9 +242,13 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
         autocompletion({
           override: [
             tacticCompletionSource,
+            continuationSource,
             this.dynamicCompletionSource,
             symbolCompletionSource,
           ],
+          // After accepting a defined name, offer how the proof step continues.
+          activateOnCompletion: (completion) =>
+            this._dynamicCompletions.includes(completion),
           icons: false,
           addToOptions: [renderIcon],
           defaultKeymap: false,
@@ -239,11 +261,14 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
           {
             key: "Tab",
             run: (target: CodeMirror) => {
-              // Check whether a completion is active
-              const status = completionStatus(target.state);
-              if (status !== null) {
-                // if there is an active completion, then accept it
-                return acceptCompletion(target);
+              // If a completion popup is open, accept the selected completion.
+              // (Not while completions are still being looked up: then Tab
+              // moves on, like when no popup is open.)
+              if (
+                completionStatus(target.state) === "active" &&
+                acceptCompletion(target)
+              ) {
+                return true;
               } else if (hasNextSnippetField(target.state)) {
                 // if there is not, but there is a next field in the snippet
                 // move to the next field

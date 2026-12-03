@@ -18,6 +18,12 @@ export const PROOF_STEPS: WaterproofCompletion[] = [
     template: "By (${i}) it holds that ${0 = 0}.${}",
   },
   {
+    label: "Since (*statement*) it holds that (*statement*).",
+    type: "type",
+    detail: "proof step",
+    template: "Since ${1 = 1} it holds that ${0 = 0}.${}",
+  },
+  {
     label: "We conclude that (*statement*).",
     type: "type",
     detail: "proof step",

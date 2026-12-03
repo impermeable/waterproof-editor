@@ -28,15 +28,23 @@ export function dynamicCompletions(
   completions: readonly Completion[],
 ): CompletionResult | null {
   const multiWord = multiWordCompletions(lineBefore, pos, completions);
-  if (multiWord) return multiWord;
+  if (multiWord) {
+    return explicit || !completeAlready(lineBefore, multiWord, pos)
+      ? multiWord
+      : null;
+  }
 
   const word = IDENT_BEFORE.exec(lineBefore)?.[0] ?? "";
   // Without a word before the cursor, only open completions on request.
   if (!explicit && word.length === 0) return null;
+  if (!explicit && isOnlyName(word, completions)) return null;
   return {
     from: pos - word.length,
     options: completions,
-    validFor: IDENT_ONLY,
+    // Re-check once the word is complete, to close a popup that would only
+    // offer what is already there.
+    validFor: (text: string) =>
+      IDENT_ONLY.test(text) && !isOnlyName(text, completions),
   };
 }
 
@@ -64,10 +72,30 @@ function multiWordCompletions(
         from: pos - typed.length,
         options,
         // Stay open while the text is still the start of one of these names.
+        // (but not once it is complete, see `validFor` above).
         validFor: (text: string) =>
-          options.some((c) => c.label.startsWith(text)),
+          options.some((c) => c.label.startsWith(text)) &&
+          !isOnlyName(text, options),
       };
     }
   }
   return null;
+}
+
+/**
+ * Whether `typed` is exactly a name, and no longer name starts with it: then a
+ * popup would only offer what is already there.
+ */
+function isOnlyName(typed: string, completions: readonly Completion[]) {
+  const longer = completions.filter((c) => c.label.startsWith(typed));
+  return longer.length === 1 && longer[0].label === typed;
+}
+
+function completeAlready(
+  lineBefore: string,
+  result: CompletionResult,
+  pos: number,
+) {
+  const typed = lineBefore.slice(lineBefore.length - (pos - result.from));
+  return isOnlyName(typed, result.options);
 }

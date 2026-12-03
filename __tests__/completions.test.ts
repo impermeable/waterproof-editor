@@ -190,18 +190,93 @@ describe("names with spaces", () => {
     expect(popup(cm).filter((label) => label.includes(" "))).toEqual([]);
   });
 
-  // TODO: This is probably wrong behaviour: the first Enter only accepts the
-  // name that was already typed in full, so a new line needs a second Enter.
-  test("Enter right after a complete name accepts it before starting a new line", async () => {
+  // TODO: This is probably wrong behaviour: Enter at the end of a line
+  // accepts the popup instead of starting a new line.
+  test("Enter right after a complete name inserts the rest of the proof step", async () => {
     const { cm, text } = mountCell(completions);
     await typeKeys(cm, "By the definition of d");
-    expect(popup(cm)).toContain("the definition of d");
 
     press(cm, "Enter");
-    expect(text()).toBe("By the definition of d");
 
+    expect(text()).toBe("By the definition of d it holds that 0 = 0.");
+  });
+});
+
+describe("continuing a proof step after its first hole", () => {
+  const completions = {
+    proofSteps: PROOF_STEPS,
+    symbols: SYMBOLS,
+    documentNames: CH3_NAMES,
+  };
+  const continuation = "… it holds that (*statement*).";
+
+  test("is offered again after completing a name, and keeps that name", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By pos");
+    selectInPopup(cm, "positivity of dist_Y");
+    press(cm, "Tab");
+    await typeKeys(cm, "");
+    expect(text()).toBe("By positivity of dist_Y");
+    expect(popup(cm)).toEqual([continuation]);
+
+    press(cm, "Tab");
+    await typeKeys(cm, "dist_Y(f(x), f(y)) ≥ 0");
+
+    expect(text()).toBe(
+      "By positivity of dist_Y it holds that dist_Y(f(x), f(y)) ≥ 0.",
+    );
+  });
+
+  test("is offered after typing a complete name and a space", async () => {
+    const { cm } = mountCell(completions);
+    await typeKeys(cm, "By positivity of dist_Y ");
+    expect(popup(cm)).toContain(continuation);
+  });
+
+  test("keeps the start of the next words that were typed", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By positivity of dist_Y it ho");
+    expect(popup(cm)).toEqual([continuation]);
+
+    press(cm, "Tab");
+
+    expect(text()).toBe("By positivity of dist_Y it holds that 0 = 0.");
+  });
+
+  test("works for `Since`, after a bullet", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "- Since x < y it");
+    press(cm, "Tab");
+    expect(text()).toBe("- Since x < y it holds that 0 = 0.");
+  });
+
+  test("works for a reason in brackets", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By (positivity of d) ");
+    press(cm, "Tab");
+    expect(text()).toBe("By (positivity of d) it holds that 0 = 0.");
+  });
+
+  test("is not offered while a name is still being typed", async () => {
+    const { cm } = mountCell(completions);
+    await typeKeys(cm, "By positivity ");
+    expect(popup(cm)).not.toContain(continuation);
+  });
+
+  test("is not offered inside a proof step template", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By");
+    selectInPopup(
+      cm,
+      "By ((*lemma or assumption*)) it holds that (*statement*).",
+    );
     press(cm, "Enter");
-    expect(text()).toBe("By the definition of d\n");
+    await typeKeys(cm, "injectivity of f");
+    expect(popup(cm)).not.toContain(continuation);
+
+    press(cm, "Tab"); // moves to the statement
+    await typeKeys(cm, "x = y");
+    expect(text()).toBe("By (injectivity of f) it holds that x = y.");
   });
 });
 
