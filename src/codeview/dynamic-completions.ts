@@ -1,0 +1,73 @@
+// AI-generated, might encode existing buggy behaviour.
+import { Completion, CompletionResult } from "@codemirror/autocomplete";
+
+/** Characters of a (Rocq or Lean) identifier, including unicode letters and primes. */
+const IDENT_CHAR = /[\p{L}\p{N}_']/u;
+const IDENT_BEFORE = /[\p{L}\p{N}_']+$/u;
+const IDENT_ONLY = /^[\p{L}\p{N}_']*$/u;
+
+/** How far back to look for the start of a name that contains spaces. */
+const MAX_LOOKBACK = 100;
+
+/**
+ * Computes completions of names defined in the document (lemmas, definitions,
+ * notations, ...), for the text `lineBefore` on the current line before the
+ * cursor at document position `pos`.
+ *
+ * - A partially typed identifier is completed as a whole, so accepting a
+ *   completion replaces all of it (not only its last character).
+ * - Names that contain spaces, like the notation `positivity of dist_Y`, are
+ *   also offered after their first word(s) have been typed: when the text
+ *   before the cursor ends in a prefix of such a name that already contains a
+ *   space, that whole prefix is completed.
+ */
+export function dynamicCompletions(
+  lineBefore: string,
+  pos: number,
+  explicit: boolean,
+  completions: readonly Completion[],
+): CompletionResult | null {
+  const multiWord = multiWordCompletions(lineBefore, pos, completions);
+  if (multiWord) return multiWord;
+
+  const word = IDENT_BEFORE.exec(lineBefore)?.[0] ?? "";
+  // Without a word before the cursor, only open completions on request.
+  if (!explicit && word.length === 0) return null;
+  return {
+    from: pos - word.length,
+    options: completions,
+    validFor: IDENT_ONLY,
+  };
+}
+
+/**
+ * Finds the longest text before the cursor that starts at a word boundary,
+ * contains a space and is a prefix of one or more completions; returns those
+ * completions to replace that text.
+ */
+function multiWordCompletions(
+  lineBefore: string,
+  pos: number,
+  completions: readonly Completion[],
+): CompletionResult | null {
+  const withSpaces = completions.filter((c) => c.label.includes(" "));
+  if (withSpaces.length === 0) return null;
+
+  const start = Math.max(0, lineBefore.length - MAX_LOOKBACK);
+  for (let i = start; i < lineBefore.length; i++) {
+    if (i > 0 && IDENT_CHAR.test(lineBefore[i - 1])) continue; // not a word start
+    const typed = lineBefore.slice(i);
+    if (!typed.includes(" ")) break; // the rest is a single word
+    const options = withSpaces.filter((c) => c.label.startsWith(typed));
+    if (options.length > 0) {
+      return {
+        from: pos - typed.length,
+        options,
+        // Stay open while the text is still the start of one of these names.
+        validFor: (text: string) =>
+          options.some((c) => c.label.startsWith(text)),
+      };
+    }
+  }
+  return null;
+}

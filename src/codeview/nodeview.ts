@@ -33,6 +33,7 @@ import { renderIcon } from "../autocomplete";
 import { EmbeddedCodeMirrorEditor } from "../embedded-codemirror";
 import { linter, LintSource, Diagnostic, lintGutter } from "@codemirror/lint";
 import { INPUT_AREA_PLUGIN_KEY } from "../inputArea";
+import { dynamicCompletions } from "./dynamic-completions";
 import {
   EmptyCodePlaceholders,
   LanguageConfiguration,
@@ -458,17 +459,15 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
   dynamicCompletionSource: CompletionSource = (
     context: CompletionContext,
   ): Promise<CompletionResult | null> => {
-    return new Promise((resolve, _reject) => {
-      const before = context.matchBefore(/\w/);
-      // If completion wasn't explicitly started and there
-      // is no word before the cursor, don't open completions.
-      if (!context.explicit && !before) resolve(null);
-      resolve({
-        from: before ? before.from : context.pos,
-        options: this._dynamicCompletions,
-        validFor: /[^ ]*/,
-      });
-    });
+    const line = context.state.doc.lineAt(context.pos);
+    return Promise.resolve(
+      dynamicCompletions(
+        line.text.slice(0, context.pos - line.from),
+        context.pos,
+        context.explicit,
+        this._dynamicCompletions,
+      ),
+    );
   };
 
   /**

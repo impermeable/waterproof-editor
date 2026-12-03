@@ -1,0 +1,242 @@
+/**
+ * @jest-environment jsdom
+ */
+// AI-generated, might encode existing buggy behaviour.
+import { expect } from "@jest/globals";
+import {
+  askForCompletions,
+  FAST_KEY_MS,
+  mountCell,
+  popup,
+  press,
+  selectInPopup,
+  SLOW_KEY_MS,
+  typeKeys,
+  unmountEditors,
+} from "./completion-harness";
+import {
+  CH3_NAMES,
+  defined,
+  PROOF_STEPS,
+  SYMBOLS,
+} from "./completion-fixtures";
+
+// What a student sees when typing in a code cell with completions: proof
+// steps, `\` symbols, and names defined in the document.
+
+jest.mock("prosemirror-dev-tools", () => ({ applyDevTools: () => {} }));
+
+beforeAll(() => {
+  // jsdom does not implement layout, which CodeMirror's tooltips ask for.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+});
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => {
+  unmountEditors();
+  jest.useRealTimers();
+});
+
+describe("space", () => {
+  const completions = {
+    proofSteps: PROOF_STEPS,
+    symbols: SYMBOLS,
+    documentNames: [defined("x_le_y"), defined("alpha_pos")],
+  };
+
+  test("turns a symbol command into its symbol", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "\\alph b");
+    expect(text()).toBe("α b");
+  });
+
+  test("prefers the symbol command that was typed exactly", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "a \\to b");
+    expect(text()).toBe("a → b");
+  });
+
+  test("does not accept a defined name", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "rewrite (x");
+    expect(popup(cm)).toContain("x_le_y");
+
+    await typeKeys(cm, " y");
+
+    expect(text()).toBe("rewrite (x y");
+  });
+
+  test("does not accept a defined name selected among symbols", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "\\al");
+    selectInPopup(cm, "alpha_pos");
+
+    await typeKeys(cm, " ");
+
+    expect(text()).toBe("\\al ");
+  });
+
+  test("does not accept a proof step", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "We con");
+    expect(popup(cm)).toContain("We conclude that (*statement*).");
+
+    await typeKeys(cm, " ");
+
+    expect(text()).toBe("We con ");
+  });
+});
+
+describe("Tab and Enter", () => {
+  const completions = {
+    proofSteps: PROOF_STEPS,
+    symbols: SYMBOLS,
+    documentNames: [defined("le_refl_R"), defined("lt_le_incl_R")],
+  };
+  const line = "By () we conclude that (x ≤ y).";
+  const inBrackets = "By (".length;
+
+  test.each([
+    ["slowly", SLOW_KEY_MS],
+    ["fast", FAST_KEY_MS],
+  ])(
+    "Tab completes a partially typed name, typed %s",
+    async (_speed, msPerKey) => {
+      const { cm, text } = mountCell(completions, line, inBrackets);
+      await typeKeys(cm, "lt_l", msPerKey);
+      expect(popup(cm)).toEqual(["lt_le_incl_R"]);
+
+      press(cm, "Tab");
+
+      expect(text()).toBe("By (lt_le_incl_R) we conclude that (x ≤ y).");
+    },
+  );
+
+  test("Enter completes a name chosen after asking for completions (Ctrl+Space)", async () => {
+    const { cm, text } = mountCell(
+      completions,
+      "By (lt_l) we conclude that.",
+      "By (lt_l".length,
+    );
+    await askForCompletions(cm);
+    // TODO: This is probably wrong behaviour: Ctrl+Space also offers every
+    // `\` symbol, ranked before the name, so Enter would insert `α` here.
+    selectInPopup(cm, "lt_le_incl_R");
+
+    press(cm, "Enter");
+
+    expect(text()).toBe("By (lt_le_incl_R) we conclude that.");
+  });
+
+  test("Lean-style names with subscripts and primes are completed whole", async () => {
+    const { cm, text } = mountCell({
+      documentNames: [defined("h₁_pos"), defined("add_comm'")],
+    });
+    await typeKeys(cm, "exact add_c", FAST_KEY_MS);
+    press(cm, "Tab");
+    await typeKeys(cm, " h₁_", FAST_KEY_MS);
+    press(cm, "Tab");
+
+    expect(text()).toBe("exact add_comm' h₁_pos");
+  });
+
+  test("in a proof step template, Tab completes a name and then moves to the next hole", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By");
+    selectInPopup(
+      cm,
+      "By ((*lemma or assumption*)) it holds that (*statement*).",
+    );
+    press(cm, "Enter");
+    await typeKeys(cm, "lt_l");
+    press(cm, "Tab"); // completes the name
+    press(cm, "Tab"); // moves to the statement
+    await typeKeys(cm, "x ≤ y");
+
+    expect(text()).toBe("By (lt_le_incl_R) it holds that x ≤ y.");
+  });
+});
+
+describe("names with spaces", () => {
+  const completions = {
+    proofSteps: PROOF_STEPS,
+    symbols: SYMBOLS,
+    documentNames: CH3_NAMES,
+  };
+
+  test("are completed after several of their words", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By the triangle inequality for di");
+    expect(popup(cm)).toEqual(["the triangle inequality for dist_Y"]);
+
+    press(cm, "Tab");
+
+    expect(text()).toBe("By the triangle inequality for dist_Y");
+  });
+
+  test("are offered right after a space", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By injectivity ");
+    expect(popup(cm)).toEqual(["injectivity of f"]);
+
+    press(cm, "Enter");
+
+    expect(text()).toBe("By injectivity of f");
+  });
+
+  test("are no longer offered once the text differs from them", async () => {
+    const { cm } = mountCell(completions);
+    await typeKeys(cm, "By positivity of x");
+    expect(popup(cm).filter((label) => label.includes(" "))).toEqual([]);
+  });
+
+  // TODO: This is probably wrong behaviour: the first Enter only accepts the
+  // name that was already typed in full, so a new line needs a second Enter.
+  test("Enter right after a complete name accepts it before starting a new line", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By the definition of d");
+    expect(popup(cm)).toContain("the definition of d");
+
+    press(cm, "Enter");
+    expect(text()).toBe("By the definition of d");
+
+    press(cm, "Enter");
+    expect(text()).toBe("By the definition of d\n");
+  });
+});
+
+// The sentences that `ch3_metric_spaces.mv` asks students to write must stay
+// as typed, at any typing speed.
+describe("typing the exercise sheet ch3_metric_spaces.mv", () => {
+  const completions = {
+    proofSteps: PROOF_STEPS,
+    symbols: SYMBOLS,
+    documentNames: CH3_NAMES,
+  };
+  const sentences = [
+    "By positivity of dist_Y it holds that",
+    "By the triangle inequality for dist_Y it holds that",
+    "By injectivity of f it holds that",
+    "By the definition of d it holds that",
+    "By symmetry of dist_Y we conclude that",
+    "It holds that (dist_Y(f(x), f(y)) ≥ 0).",
+    "Either (a = b) or (a = c).",
+  ];
+
+  test.each(
+    sentences.flatMap((s) => [
+      [s, "slowly", SLOW_KEY_MS],
+      [s, "fast", FAST_KEY_MS],
+    ]),
+  )("%j typed %s stays as typed", async (sentence, _speed, msPerKey) => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, sentence as string, msPerKey as number);
+    expect(text()).toBe(sentence);
+  });
+
+  test("`\\not-equal` followed by a space gives ≠, as the sheet's hint suggests", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "Either (a = b) or (a \\not-equal b).");
+    expect(text()).toBe("Either (a = b) or (a ≠ b).");
+  });
+});
