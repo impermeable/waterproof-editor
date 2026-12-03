@@ -2,7 +2,7 @@
 import { Completion, CompletionResult } from "@codemirror/autocomplete";
 
 /** Characters of a (Rocq or Lean) identifier, including unicode letters and primes. */
-const IDENT_CHAR = /[\p{L}\p{N}_']/u;
+export const IDENT_CHAR = /[\p{L}\p{N}_']/u;
 const IDENT_ONLY = /^[\p{L}\p{N}_']*$/u;
 
 /** How far back to look for the start of a name that contains spaces. */

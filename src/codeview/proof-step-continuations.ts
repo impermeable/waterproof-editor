@@ -4,6 +4,7 @@ import {
   CompletionResult,
   snippetCompletion,
 } from "@codemirror/autocomplete";
+import { IDENT_CHAR } from "./dynamic-completions";
 
 /**
  * A proof step, split at its holes so it can be continued after any of them.
@@ -47,8 +48,9 @@ export function shapesOf(proofSteps: readonly Completion[]): ProofStepShape[] {
   for (const step of proofSteps) {
     const template = (step as Completion & { template?: string }).template;
     if (!template) continue;
+    // Leave out the empty hole that marks where the cursor ends.
     const holes = [...template.matchAll(HOLE)].filter(
-      (h) => !/^[$#]\{\}$/.test(h[0]),
+      (h) => !h[0].endsWith("{}"),
     );
     if (holes.length === 0) continue;
 
@@ -94,7 +96,6 @@ function restLabel(label: string, k: number, rest: string, next: string) {
 
 /** Indentation and an optional bullet or focus brace at the start of a line. */
 const LINE_START = /^\s*(?:(?:\*+|\++|-+|·|◆|\{)\s+)?/u;
-const IDENT_CHAR = /[\p{L}\p{N}_']/u;
 const IDENT_WORD = /^[\p{L}\p{N}_']+/u;
 
 /**
@@ -128,33 +129,36 @@ export function proofStepContinuations(
   const start = LINE_START.exec(lineBefore)![0].length;
   const sentence = lineBefore.slice(start);
 
-  const options: Completion[] = [];
-  const labels = new Set<string>();
-  let from = pos;
+  const offers: Offer[] = [];
   for (const shape of shapes) {
     if (!sentence.startsWith(shape.lead)) continue;
     const offer = continuation(sentence.slice(shape.lead.length), shape, names);
-    if (!offer || labels.has(offer.after.label)) continue;
+    if (offer) offers.push(offer);
+  }
+  if (offers.length === 0) return null;
 
-    // All options of one result share `from`; prefer the longest typed part.
-    const at = pos - offer.typedNext.length;
-    if (options.length > 0 && at !== from) {
-      if (at > from) continue;
-      options.length = 0;
-      labels.clear();
-    }
-    from = at;
-    labels.add(offer.after.label);
+  // All options of one result replace the same text: keep the offers that
+  // replace the longest typed part.
+  const typed = Math.max(...offers.map((o) => o.typedNext.length));
+  const options: Completion[] = [];
+  const labels = new Set<string>();
+  for (const { after, typedNext, space } of offers) {
+    if (typedNext.length < typed || labels.has(after.label)) continue;
+    labels.add(after.label);
     options.push(
-      snippetCompletion(offer.space + offer.after.rest, {
-        label: offer.after.label,
+      snippetCompletion(space + after.rest, {
+        label: after.label,
         detail: "proof step",
         type: "type",
       }),
     );
   }
-  if (options.length === 0) return null;
-  return { from, to: pos + lineAfter.length, options, filter: false };
+  return {
+    from: pos - typed,
+    to: pos + lineAfter.length,
+    options,
+    filter: false,
+  };
 }
 
 /** What to offer after a hole: its rest, replacing the `typedNext` part. */
@@ -235,38 +239,37 @@ function afterSymbol(
   names: readonly string[],
 ): Step {
   if (k > 0 || k === count - 1 || !/\S/.test(after.next)) return null;
-  const symbol = afterFirstWord(rest, after.next, names);
-  if (symbol === null) return null;
-  if (typeof symbol === "number") return { rest: rest.slice(symbol) };
-  return { after, typedNext: symbol, space: "" };
+  return afterFirstWord(rest, after, names);
 }
 
 /**
- * For a first hole that is a single word, followed by the symbol `next`
- * (`Take x : ℝ`): where the symbol ends, if it is there with more text after
- * it; or the part of the symbol that was typed ("" right after the word and a
- * space) to offer the rest from; or null when neither applies.
+ * A step for a first hole that is a single word, followed by a symbol
+ * (`Take x : ℝ`): the text after the symbol, if it is there with more text
+ * after it; or an offer to replace the part of the symbol that was typed
+ * (nothing, right after the word and a space).
  */
 function afterFirstWord(
   text: string,
-  next: string,
+  after: AfterHole,
   names: readonly string[],
-): number | string | null {
+): Step {
   const word = IDENT_WORD.exec(text)?.[0];
   if (!word) return null;
   const gap = /^\s*/u.exec(text.slice(word.length))![0];
   const tail = text.slice(word.length + gap.length);
 
-  if (tail.startsWith(next) && tail.length > next.length) {
-    return word.length + gap.length + next.length;
+  if (tail.startsWith(after.next) && tail.length > after.next.length) {
+    return { rest: tail.slice(after.next.length) };
   }
   if (tail === "") {
     // Right after the word: only once it is followed by a space, and is not
     // the start of a longer name.
     const done = gap !== "" && !names.some((n) => n.startsWith(word + " "));
-    return done ? "" : null;
+    return done ? { after, typedNext: "", space: "" } : null;
   }
-  return next.startsWith(tail) ? tail : null;
+  return after.next.startsWith(tail)
+    ? { after, typedNext: tail, space: "" }
+    : null;
 }
 
 /**

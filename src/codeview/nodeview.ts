@@ -482,15 +482,13 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
    */
   dynamicCompletionSource: CompletionSource = (
     context: CompletionContext,
-  ): Promise<CompletionResult | null> => {
+  ): CompletionResult | null => {
     const line = context.state.doc.lineAt(context.pos);
-    return Promise.resolve(
-      dynamicCompletions(
-        line.text.slice(0, context.pos - line.from),
-        context.pos,
-        context.explicit,
-        this._dynamicCompletions,
-      ),
+    return dynamicCompletions(
+      line.text.slice(0, context.pos - line.from),
+      context.pos,
+      context.explicit,
+      this._dynamicCompletions,
     );
   };
 

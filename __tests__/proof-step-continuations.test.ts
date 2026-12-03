@@ -44,6 +44,16 @@ describe("shapesOf", () => {
       ["We need to show that ", ["."]],
     ]);
   });
+
+  test("shows the rest of the template when the label does not match it", () => {
+    const template = "By (${i}) it holds that ${0 = 0}.${}";
+    const step = { label: "By ((*lemma*)) we get (*statement*).", template };
+    const [shape] = shapesOf([snippetCompletion(template, step)]);
+    expect(shape.afterHoles.map((a) => a.label)).toEqual([
+      "… it holds that ….",
+      "… .",
+    ]);
+  });
 });
 
 describe("proofStepContinuations, after the first hole", () => {
