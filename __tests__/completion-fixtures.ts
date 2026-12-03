@@ -18,10 +18,35 @@ export const PROOF_STEPS: WaterproofCompletion[] = [
     template: "By (${i}) it holds that ${0 = 0}.${}",
   },
   {
+    label:
+      "By ((*lemma or assumption*)) it holds that (*statement*) as ((*label*)).",
+    type: "type",
+    detail: "proof step",
+    template: "By (${i}) it holds that ${0 = 0} as (${ii}).${}",
+  },
+  {
     label: "Since (*statement*) it holds that (*statement*).",
     type: "type",
     detail: "proof step",
     template: "Since ${1 = 1} it holds that ${0 = 0}.${}",
+  },
+  {
+    label: "Take (*name*) : (*type*).",
+    type: "type",
+    detail: "proof step",
+    template: "Take ${x} : ${ℝ}.${}",
+  },
+  {
+    label: "Take (*name*) > (*number*).",
+    type: "type",
+    detail: "proof step",
+    template: "Take ${0:x} > ${1:0}.${}",
+  },
+  {
+    label: "Use (*name*) := (*expression*) in ((*label*)).",
+    type: "type",
+    detail: "proof step",
+    template: "Use ${0:x} := ${1:0} in (${2:i}).${}",
   },
   {
     label: "We conclude that (*statement*).",

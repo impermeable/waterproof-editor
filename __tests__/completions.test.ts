@@ -209,6 +209,7 @@ describe("continuing a proof step after its first hole", () => {
     documentNames: CH3_NAMES,
   };
   const continuation = "… it holds that (*statement*).";
+  const withLabel = "… it holds that (*statement*) as ((*label*)).";
 
   test("is offered again after completing a name, and keeps that name", async () => {
     const { cm, text } = mountCell(completions);
@@ -217,7 +218,7 @@ describe("continuing a proof step after its first hole", () => {
     press(cm, "Tab");
     await typeKeys(cm, "");
     expect(text()).toBe("By positivity of dist_Y");
-    expect(popup(cm)).toEqual([continuation]);
+    expect(popup(cm)).toEqual([continuation, withLabel]);
 
     press(cm, "Tab");
     await typeKeys(cm, "dist_Y(f(x), f(y)) ≥ 0");
@@ -225,6 +226,50 @@ describe("continuing a proof step after its first hole", () => {
     expect(text()).toBe(
       "By positivity of dist_Y it holds that dist_Y(f(x), f(y)) ≥ 0.",
     );
+  });
+
+  test("is offered again after a later hole, and keeps what was typed", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By positivity of dist_Y it holds that d(x, y) ≥ 0 a");
+    expect(popup(cm)).toEqual(["… as ((*label*))."]);
+
+    press(cm, "Tab");
+    await typeKeys(cm, "i");
+
+    expect(text()).toBe(
+      "By positivity of dist_Y it holds that d(x, y) ≥ 0 as (i).",
+    );
+  });
+
+  test("Tab moves through the holes of an accepted continuation", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By positivity of dist_Y ");
+    selectInPopup(cm, withLabel);
+    press(cm, "Tab");
+    await typeKeys(cm, "x = y");
+    press(cm, "Tab"); // moves to the label
+    await typeKeys(cm, "i");
+
+    expect(text()).toBe("By positivity of dist_Y it holds that x = y as (i).");
+  });
+
+  test("offers the label after a statement of a plain continuation", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "By positivity of dist_Y ");
+    press(cm, "Tab"); // accepts `… it holds that (*statement*).`
+    await typeKeys(cm, "x = y a");
+    expect(popup(cm)).toEqual(["… as ((*label*))."]);
+
+    press(cm, "Tab");
+    await typeKeys(cm, "i");
+
+    expect(text()).toBe("By positivity of dist_Y it holds that x = y as (i).");
+  });
+
+  test("is not offered at every space in a statement", async () => {
+    const { cm } = mountCell(completions);
+    await typeKeys(cm, "By positivity of dist_Y it holds that x < y ");
+    expect(popup(cm)).toEqual([]);
   });
 
   test("is offered after typing a complete name and a space", async () => {
@@ -236,7 +281,7 @@ describe("continuing a proof step after its first hole", () => {
   test("keeps the start of the next words that were typed", async () => {
     const { cm, text } = mountCell(completions);
     await typeKeys(cm, "By positivity of dist_Y it ho");
-    expect(popup(cm)).toEqual([continuation]);
+    expect(popup(cm)).toEqual([continuation, withLabel]);
 
     press(cm, "Tab");
 
@@ -277,6 +322,39 @@ describe("continuing a proof step after its first hole", () => {
     press(cm, "Tab"); // moves to the statement
     await typeKeys(cm, "x = y");
     expect(text()).toBe("By (injectivity of f) it holds that x = y.");
+  });
+});
+
+describe("continuing a proof step whose first hole is a single word", () => {
+  const completions = {
+    proofSteps: PROOF_STEPS,
+    symbols: SYMBOLS,
+    documentNames: CH3_NAMES,
+  };
+
+  test("offers the variants after `Take x `, and keeps the name", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "Take ε ");
+    expect(popup(cm)).toEqual(["… : (*type*).", "… > (*number*)."]);
+
+    selectInPopup(cm, "… > (*number*).");
+    press(cm, "Tab");
+    await typeKeys(cm, "1");
+
+    expect(text()).toBe("Take ε > 1.");
+  });
+
+  test("continues after the symbol and the next hole", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "Use x := 5 i");
+    // Names starting with `i` are offered too.
+    expect(popup(cm)).toContain("… in ((*label*)).");
+
+    selectInPopup(cm, "… in ((*label*)).");
+    press(cm, "Tab");
+    await typeKeys(cm, "h");
+
+    expect(text()).toBe("Use x := 5 in (h).");
   });
 });
 

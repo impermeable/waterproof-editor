@@ -34,10 +34,7 @@ import { EmbeddedCodeMirrorEditor } from "../embedded-codemirror";
 import { linter, LintSource, Diagnostic, lintGutter } from "@codemirror/lint";
 import { INPUT_AREA_PLUGIN_KEY } from "../inputArea";
 import { dynamicCompletions } from "./dynamic-completions";
-import {
-  continuationsOf,
-  proofStepContinuations,
-} from "./proof-step-continuations";
+import { shapesOf, proofStepContinuations } from "./proof-step-continuations";
 import {
   EmptyCodePlaceholders,
   LanguageConfiguration,
@@ -139,14 +136,14 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
 
     // Continuations of a proof step whose first hole was filled in by hand,
     // like `it holds that ...` after `By positivity of dist_Y`.
-    const continuations = continuationsOf(completions);
+    const shapes = shapesOf(completions);
     const continuationSource: CompletionSource = (context) => {
       const line = context.state.doc.lineAt(context.pos);
       return proofStepContinuations(
         line.text.slice(0, context.pos - line.from),
         line.text.slice(context.pos - line.from),
         context.pos,
-        continuations,
+        shapes,
         this._dynamicCompletions.map((c) => c.label),
       );
     };
