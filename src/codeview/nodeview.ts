@@ -244,8 +244,10 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
             symbolCompletionSource,
           ],
           // After accepting a defined name, offer how the proof step continues.
+          // (Compared by label: the language server sends a new list of names
+          // after every edit, so the popup may still show older objects.)
           activateOnCompletion: (completion) =>
-            this._dynamicCompletions.includes(completion),
+            this._dynamicCompletions.some((c) => c.label === completion.label),
           icons: false,
           addToOptions: [renderIcon],
           defaultKeymap: false,

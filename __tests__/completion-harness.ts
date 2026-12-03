@@ -56,6 +56,12 @@ export type MountedCell = {
 const mounted: HTMLElement[] = [];
 
 /**
+ * Per code cell: sends the names defined in the document to the editor again,
+ * as new objects, like waterproof-vscode does after every edit.
+ */
+const resendNames = new WeakMap<CodeMirror, () => void>();
+
+/**
  * Mounts an editor whose only code cell contains `text`, with the cursor at
  * `cursor` (default: the end).
  * Mount at most one editor per test: a second one in the same document fails
@@ -114,6 +120,10 @@ export function mountCell(
     if (!match) throw new Error(`No code cell in ${JSON.stringify(doc)}`);
     return match[1];
   };
+  const names = completions.documentNames ?? [];
+  resendNames.set(cm, () =>
+    editor.handleCompletions(names.map((name) => ({ ...name }))),
+  );
   return { editor, cm, text: text_ };
 }
 
@@ -141,6 +151,8 @@ export function press(
 /**
  * Types `text` at the cursor one key at a time. Like in a browser, a space is
  * first offered to the key handlers, and only inserted when none claims it.
+ * After every key, the names defined in the document are sent again, like
+ * waterproof-vscode does after every edit.
  * Afterwards, waits until any completion popup is open and accepts keys.
  */
 export async function typeKeys(
@@ -149,13 +161,15 @@ export async function typeKeys(
   msPerKey = SLOW_KEY_MS,
 ) {
   for (const ch of text) {
-    if (ch === " " && press(cm, " ")) continue;
-    const { from, to } = cm.state.selection.main;
-    cm.dispatch({
-      changes: { from, to, insert: ch },
-      selection: { anchor: from + ch.length },
-      userEvent: "input.type",
-    });
+    if (ch !== " " || !press(cm, " ")) {
+      const { from, to } = cm.state.selection.main;
+      cm.dispatch({
+        changes: { from, to, insert: ch },
+        selection: { anchor: from + ch.length },
+        userEvent: "input.type",
+      });
+    }
+    resendNames.get(cm)?.();
     await jest.advanceTimersByTimeAsync(msPerKey);
   }
   await jest.advanceTimersByTimeAsync(SETTLE_MS);

@@ -272,6 +272,20 @@ describe("continuing a proof step after its first hole", () => {
     expect(popup(cm)).toEqual([]);
   });
 
+  test("is offered again after completing a name, also when the names were sent again while typing", async () => {
+    const { cm, editor, text } = mountCell(completions);
+    await typeKeys(cm, "By pos");
+    // waterproof-vscode sends the names again after every edit.
+    editor.handleCompletions(CH3_NAMES.map((name) => ({ ...name })));
+    selectInPopup(cm, "positivity of dist_Y");
+
+    press(cm, "Tab");
+    await typeKeys(cm, "");
+
+    expect(text()).toBe("By positivity of dist_Y");
+    expect(popup(cm)).toEqual([continuation, withLabel]);
+  });
+
   test("is offered after typing a complete name and a space", async () => {
     const { cm } = mountCell(completions);
     await typeKeys(cm, "By positivity of dist_Y ");
