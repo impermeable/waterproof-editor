@@ -22,6 +22,7 @@ describe("dynamicCompletions", () => {
   test("identifiers may contain unicode letters, digits and primes", () => {
     expect(complete("apply x'")?.from).toBe("apply ".length);
     expect(complete("apply αβ2")?.from).toBe("apply ".length);
+    expect(complete("apply 𝔽_x")?.from).toBe("apply ".length);
   });
 
   test("does not include a backslash or brackets in the identifier", () => {

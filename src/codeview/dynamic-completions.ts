@@ -3,7 +3,6 @@ import { Completion, CompletionResult } from "@codemirror/autocomplete";
 
 /** Characters of a (Rocq or Lean) identifier, including unicode letters and primes. */
 const IDENT_CHAR = /[\p{L}\p{N}_']/u;
-const IDENT_BEFORE = /[\p{L}\p{N}_']+$/u;
 const IDENT_ONLY = /^[\p{L}\p{N}_']*$/u;
 
 /** How far back to look for the start of a name that contains spaces. */
@@ -34,7 +33,7 @@ export function dynamicCompletions(
       : null;
   }
 
-  const word = IDENT_BEFORE.exec(lineBefore)?.[0] ?? "";
+  const word = identifierBefore(lineBefore);
   // Without a word before the cursor, only open completions on request.
   if (!explicit && word.length === 0) return null;
   if (!explicit && isOnlyName(word, completions)) return null;
@@ -98,4 +97,19 @@ function completeAlready(
 ) {
   const typed = lineBefore.slice(lineBefore.length - (pos - result.from));
   return isOnlyName(typed, result.options);
+}
+
+/**
+ * The identifier at the end of `text` ("" if none). A loop rather than a
+ * regular expression like `/[\p{L}\p{N}_']+$/u`, which takes quadratic time.
+ */
+function identifierBefore(text: string): string {
+  let start = text.length;
+  while (start > 0) {
+    // A character outside the basic plane (like 𝔽) takes two code units.
+    const size = start > 1 && /[\uDC00-\uDFFF]/.test(text[start - 1]) ? 2 : 1;
+    if (!IDENT_CHAR.test(text.slice(start - size, start))) break;
+    start -= size;
+  }
+  return text.slice(start);
 }

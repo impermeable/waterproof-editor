@@ -58,12 +58,16 @@ export function shapesOf(proofSteps: readonly Completion[]): ProofStepShape[] {
     const afterHoles = holes.map((hole, k) => {
       const end = hole.index! + hole[0].length;
       const rest = afterBracket(template.slice(end));
-      const next = template
+      const literal = template
         .slice(end, holes[k + 1]?.index ?? template.length)
         .replace(END_HOLE, "")
         .trim()
-        .replace(/^\)\s*/, "")
-        .replace(/\s*\($/, "");
+        .replace(/^\)\s*/, "");
+      // Without the bracket opening the next hole (a regular expression like
+      // `/\s*\($/` would take quadratic time).
+      const next = literal.endsWith("(")
+        ? literal.slice(0, -1).trimEnd()
+        : literal;
       return { next, rest, label: `… ${restLabel(step.label, k, rest, next)}` };
     });
     result.push({ lead, afterHoles });
@@ -153,6 +157,11 @@ export function proofStepContinuations(
   return { from, to: pos + lineAfter.length, options, filter: false };
 }
 
+/** What to offer after a hole: its rest, replacing the `typedNext` part. */
+type Offer = { after: AfterHole; typedNext: string; space: string };
+/** The text after a filled-in hole (go on to the next hole), or an offer. */
+type Step = { rest: string } | Offer | null;
+
 /**
  * Finds the hole of `shape` that `text` (the sentence after the lead) ends in,
  * and what to offer after it, if anything.
@@ -161,52 +170,75 @@ function continuation(
   text: string,
   shape: ProofStepShape,
   names: readonly string[],
-) {
+): Offer | null {
   let rest = text;
   for (const [k, after] of shape.afterHoles.entries()) {
-    if (!startsWithWord(after.next)) {
-      // Symbols like `:` or `:=` can't be told apart from the contents of a
-      // hole, except after a first hole that is a single word (`Take x : ℝ`).
-      // (Not for the end of the step, like the final `.`: there is nothing to
-      // offer before it.)
-      const last = k === shape.afterHoles.length - 1;
-      if (k > 0 || last || !/\S/.test(after.next)) return null;
-      const symbol = afterFirstWord(rest, after.next, names);
-      if (symbol === null) return null;
-      if (typeof symbol === "number") {
-        rest = rest.slice(symbol); // the symbol is there, go to the next hole
-        continue;
-      }
-      return { after, typedNext: symbol, space: "" };
-    }
-
-    const end = endOfWords(rest, after.next);
-    if (end !== undefined) {
-      rest = rest.slice(end); // this hole is filled in, go to the next one
-      continue;
-    }
-
-    // The cursor is in this hole; the words after it may be partly typed.
-    const typedNext = startOfNext(rest, after.next);
-    const hole = rest.slice(0, rest.length - typedNext.length);
-    const content = hole.trim().replace(/^\((.*)\)$/, "$1");
-    if (content === "") return null;
-
-    // A single word followed by a space (like a lemma that is not defined in
-    // the document) also counts, unless it starts a longer name. Statements
-    // with spaces don't, so the popup does not show at every space in them.
-    const complete =
-      typedNext !== "" ||
-      names.includes(content) ||
-      (/\s$/.test(hole) &&
-        !/\s/.test(content) &&
-        !names.some((n) => n.startsWith(content + " ")));
-    if (!complete) return null;
-
-    const space = typedNext === "" && !/\s$/.test(hole) ? " " : "";
-    return { after, typedNext, space };
+    const step = startsWithWord(after.next)
+      ? afterWords(rest, after, names)
+      : afterSymbol(rest, after, k, shape.afterHoles.length, names);
+    if (step === null || "after" in step) return step;
+    rest = step.rest;
   }
   return null;
+}
+
+/** A step for a hole followed by words, like `it holds that`. */
+function afterWords(
+  rest: string,
+  after: AfterHole,
+  names: readonly string[],
+): Step {
+  const end = endOfWords(rest, after.next);
+  if (end !== undefined) return { rest: rest.slice(end) }; // filled in
+
+  // The cursor is in this hole; the words after it may be partly typed.
+  const typedNext = startOfNext(rest, after.next);
+  const hole = rest.slice(0, rest.length - typedNext.length);
+  if (!holeIsComplete(hole, typedNext, names)) return null;
+  const space = typedNext === "" && !/\s$/.test(hole) ? " " : "";
+  return { after, typedNext, space };
+}
+
+/**
+ * Whether the hole the cursor is in seems complete: when the words after it
+ * were started, when it is exactly a known name, or when it is a single word
+ * followed by a space (like a lemma that is not defined in the document) that
+ * does not start a longer name. Statements with spaces don't count, so the
+ * popup does not show at every space in them.
+ */
+function holeIsComplete(
+  hole: string,
+  typedNext: string,
+  names: readonly string[],
+): boolean {
+  const content = hole.trim().replace(/^\((.*)\)$/, "$1");
+  if (content === "") return false;
+  if (typedNext !== "" || names.includes(content)) return true;
+  return (
+    /\s$/.test(hole) &&
+    !/\s/.test(content) &&
+    !names.some((n) => n.startsWith(content + " "))
+  );
+}
+
+/**
+ * A step for hole `k` (of `count`) followed by a symbol, like `:` or `:=`.
+ * Symbols can't be told apart from the contents of a hole, except after a
+ * first hole that is a single word (`Take x : ℝ`). Not for the end of the
+ * step, like the final `.`: there is nothing to offer before it.
+ */
+function afterSymbol(
+  rest: string,
+  after: AfterHole,
+  k: number,
+  count: number,
+  names: readonly string[],
+): Step {
+  if (k > 0 || k === count - 1 || !/\S/.test(after.next)) return null;
+  const symbol = afterFirstWord(rest, after.next, names);
+  if (symbol === null) return null;
+  if (typeof symbol === "number") return { rest: rest.slice(symbol) };
+  return { after, typedNext: symbol, space: "" };
 }
 
 /**

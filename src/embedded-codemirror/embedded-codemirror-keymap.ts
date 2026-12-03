@@ -37,7 +37,7 @@ import {
   moveLineDown,
   moveLineUp,
 } from "@codemirror/commands";
-import { KeyBinding } from "@codemirror/view";
+import { EditorView as CodeMirror, KeyBinding } from "@codemirror/view";
 import { indentUnit } from "@codemirror/language";
 import {
   EditorState,
@@ -55,7 +55,6 @@ import {
   selectedCompletionIndex,
   setSelectedCompletion,
 } from "@codemirror/autocomplete";
-import { EditorView as CodeMirror } from "@codemirror/view";
 
 // The completion popup opens with nothing selected (`selectOnOpen: false`), so
 // that Enter at the end of a line starts a new line instead of accepting a
