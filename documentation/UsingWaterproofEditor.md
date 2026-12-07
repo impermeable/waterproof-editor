@@ -44,6 +44,18 @@ The `WaterproofEditorConfig` object is used to configure an `WaterproofEditor` i
 - `symbols`: symbol completions, completion starts when the `\` character is pressed and are used for notation symbols (in the style of LaTeX commands, like `\alpha` for `α`). The symbols cannot contain spaces, instead they are commited (inserted) on typing space.
 - `completions`: language completions, in the case of `waterproof-vscode` used for entering "proof steps" (eg. `We take that ...`).
 - `api`: an object specifying different callbacks that the editor uses to communicate to the containing process (in the case of `waterproof-vscode` this is used to communicate back to the vscode extension). See [below](#api-object) for more information.
+- `tagConfiguration`: describes how the different parts of a document on disk are delimited (the open and close tags for markdown, code, hint, input, math, container and student-hidden cells, together with whether they require a newline). The editor uses these tags when generating edits and serializing the document, so they should match the tags produced by the document constructor.
+- `templates`: the templates used by the menu bar's "insert example" and "insert exercise" commands. Contains an `example` template, an `exercise` template (split into `statement` and `closing`) and the `containerOpenTag` used when wrapping an exercise in a container.
+
+The following fields are optional:
+
+- `serializer`: the object used to translate the ProseMirror document back into text. When omitted, the editor creates a default serializer from the `tagConfiguration`.
+- `markdownName`: the name of the markdown node view; this name is shown in the editor when editing markdown cells. Defaults to `"markdown"`.
+- `toMarkdown`: a function that converts a different markup variant into Markdown, including converting inline math (e.g. the content between `$` and `$` in Markdown) into math-inline nodes. Defaults to a function that only wraps inline math.
+- `disableMarkdownFeatures`: a list of Markdown features that should be disabled. Defaults to no disabled features.
+- `menubarEntries`: custom entries that are added to the menu bar. Each entry has a `title`, `hoverText` and `callback`, and optionally an `isActive` predicate (called with the current editor state to determine whether the button should be enabled) and visibility controls (`teacherModeOnly` to only show the entry in teacher mode, `showByDefault` to show it even when menu items are hidden from students).
+- `languageConfig`: the CodeMirror language support and light/dark highlight styles used by the code cells.
+- `emptyCodePlaceholders`: the placeholder text shown when a code cell is empty, with separate texts for cells inside input areas (`inInput`) and cells not part of an input area (`general`). Defaults to `"Empty code cell"`.
 
 #### Api object
 
@@ -52,6 +64,5 @@ The `WaterproofEditorConfig` object is used to configure an `WaterproofEditor` i
 - `editorReady: () => void`: Used by the editor to communicate that it is ready.
 - `documentChange: (change: DocChange | WrappingDocChange) => void`: The editor will call this function on every change that is made to the underlying document.
 - `applyStepError: (errorMessage: string) => void`: Only ever used by the editor once an unrecoverable error has occured when mapping changes
-- `cursorChange: (cursorPosition: number) => voi`: Used by the editor to communicate the current cursor position, `cursorPosition` is an offset based position into the document.
-- `lineNumbers: (linenumbers: Array<number>, version: number) => void`: Used to communicate that the linenumbers need to be recomputed for the current document
+- `cursorChange: (cursorPosition: number) => void`: Used by the editor to communicate the current cursor position, `cursorPosition` is an offset based position into the document.
 - `viewportHint: (start: number, end: number) => void`: Fired by the editor when the viewport (the user visible part of the editor changes)
