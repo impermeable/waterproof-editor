@@ -1,3 +1,5 @@
+import { BoundaryResolutionStrategy } from "./types";
+
 export class TreeNode {
   /** The type of this node, should be in the WaterproofSchema schema */
   type: string;
@@ -5,15 +7,14 @@ export class TreeNode {
   contentRange: { to: number; from: number };
   /** The outer range of the node, that is, the range of the content including possible tags */
   tagRange: { to: number; from: number };
-  /** The title of a node, only relevant for hint nodes */
-  title: string;
-  /** The computed start position in ProseMirror, this is the prosemirror position at which the content starts.
-   * Thus, for nodes with content this includes a +1 due to stepping in to the node.
-   * For newlines, there is no content, so the start points directly before the newline.
+  /** The title of a node, only relevant for hint and container nodes */
+  title: string | null;
+  suffixSize: number;
+  /**
+   * The outer range of the node in the ProseMirror document.
+   * - `from`: the ProseMirror index right before this node (before entering the node).
+   * - `to`: the ProseMirror index right after this node (after entering the node).
    */
-  prosemirrorStart: number;
-  /** The computed end position in ProseMirror */
-  prosemirrorEnd: number;
   pmRange: { from: number; to: number };
   lineStart: number;
   /** Potential children of this tree node */
@@ -23,21 +24,20 @@ export class TreeNode {
     type: string,
     contentRange: { to: number; from: number },
     tagRange: { to: number; from: number },
-    title: string,
-    prosemirrorStart: number,
-    prosemirrorEnd: number,
+    title: string | null,
     pmRange: { to: number; from: number },
     lineStart: number,
+    children: TreeNode[],
   ) {
     this.type = type;
     this.contentRange = contentRange;
     this.tagRange = tagRange;
     this.title = title;
-    this.prosemirrorStart = prosemirrorStart;
-    this.prosemirrorEnd = prosemirrorEnd;
     this.pmRange = pmRange;
     this.lineStart = lineStart;
-    this.children = [];
+    this.children = children;
+    // The only node that has zero index cost to exit is the 'newline' node
+    this.suffixSize = type === "newline" ? 0 : 1;
   }
 
   addChild(child: TreeNode): void {
@@ -52,15 +52,12 @@ export class TreeNode {
   }
 
   shiftCloseOffsets(offset: number, offsetProsemirror?: number): void {
-    this.prosemirrorEnd += offsetProsemirror ?? offset;
     this.pmRange.to += offsetProsemirror ?? offset;
     this.contentRange.to += offset;
     this.tagRange.to += offset;
   }
 
   shiftOffsets(offset: number, offsetProsemirror?: number): void {
-    this.prosemirrorStart += offsetProsemirror ?? offset;
-    this.prosemirrorEnd += offsetProsemirror ?? offset;
     this.pmRange.from += offsetProsemirror ?? offset;
     this.pmRange.to += offsetProsemirror ?? offset;
     this.contentRange.from += offset;
@@ -79,31 +76,49 @@ export class TreeNode {
       child.traverseDepthFirst(callback);
     }
   }
+
+  /** The ProseMirror index at which the content of this node starts (after entering the node) */
+  get prosemirrorStart() {
+    return this.pmRange.from + 1;
+  }
+
+  /** The ProseMirror index after the content of this node (but before escaping this node) */
+  get prosemirrorEnd() {
+    return this.pmRange.to - this.suffixSize;
+  }
+
+  get tagSize() {
+    return (
+      this.tagRange.to -
+      this.contentRange.to +
+      this.tagRange.from -
+      this.contentRange.from
+    );
+  }
 }
 
 export class Tree {
   root: TreeNode;
+  private linenrs: number[] = [];
+  private shouldRecomputeLinenrs = true;
 
   constructor(
-    type: string,
     contentRange: { from: number; to: number },
     range: { from: number; to: number },
-    title: string,
-    prosemirrorStart: number,
-    prosemirrorEnd: number,
     pmRange: { from: number; to: number },
     lineStart: number,
+    subtrees: TreeNode[],
   ) {
     // Explicitly create new ranges for the TreeNode to avoid shared references
+    // Sets the type to 'root' and the title to null by default
     this.root = new TreeNode(
-      type,
+      "root",
       { from: contentRange.from, to: contentRange.to },
       { from: range.from, to: range.to },
-      title,
-      prosemirrorStart,
-      prosemirrorEnd,
+      null,
       { from: pmRange.from, to: pmRange.to },
       lineStart,
+      subtrees,
     );
   }
 
@@ -146,14 +161,14 @@ export class Tree {
     return null;
   }
 
-  findNodeByOriginalPosition(
+  findNodeByTextOffset(
     pos: number,
     node: TreeNode | null = this.root,
   ): TreeNode | null {
     if (!node) return null;
     if (pos >= node.contentRange.from && pos <= node.contentRange.to) {
       for (const child of node.children) {
-        const result = this.findNodeByOriginalPosition(pos, child);
+        const result = this.findNodeByTextOffset(pos, child);
         if (result) return result;
       }
       return node;
@@ -162,37 +177,68 @@ export class Tree {
   }
 
   /**
-   * Find the most specific node that contains the given ProseMirror position, this function is biased to find the
-   * first node (in terms of position) containing the position. I.e. in a tree with a code cell that ends at 28 and a newline that
-   * starts at 28, we will return the code cell when searching for position 28.
-   *
-   * When using this method, be careful of the cases where you can get the first child of some node,
-   * since these might need some special casing. We suspect that changing this function to have a
-   * right-bias rather than a left-bias shifts the above issue to concern the final child.
-   *
-   * @param pos ProseMirror position to search for
-   * @param node The node to start the search from, defaults to the root node of the tree
-   * @returns The most specific node containing the position, or null if no such node exists
+   * Find the most specific (highest depth in the tree) that contains the given ProseMirror position.
+   * @param pos ProseMirror index to search for in the tree.
+   * @param boundaryResolutionStrategy The strategy to use when multiple nodes exist that contain this position.
+   * This only happens when `pos` is located on the boundary of two consecutive nodes.
+   * @param node The node to start the search from, defaults to the root node of the tree if left undefined.
+   * @returns The most specific node containing `pos`, or `null` if no such node exists.
    */
-  findNodeByProsePos(pos: number, node: TreeNode = this.root): TreeNode | null {
+  findNodeByProsePos(
+    pos: number,
+    boundaryResolutionStrategy: BoundaryResolutionStrategy = BoundaryResolutionStrategy.Left,
+    node: TreeNode = this.root,
+  ): TreeNode | null {
+    // The position we are searching for is outside the range
     if (pos < node.pmRange.from || pos > node.pmRange.to) return null;
 
-    // Binary search among children
     let left = 0;
     let right = node.children.length - 1;
+
     while (left <= right) {
       const mid = Math.floor((left + right) / 2);
       const child = node.children[mid];
-      if (pos === child.pmRange.from && mid > 0) {
-        return node.children[mid - 1];
-      } else if (pos >= child.pmRange.from && pos <= child.pmRange.to) {
-        if (child.children.length === 0) return child;
-        return this.findNodeByProsePos(pos, child);
-      } else if (pos <= child.pmRange.to) {
+
+      // There are multiple cases:
+      // - Either the position is further to the left or to the right
+      if (pos < child.pmRange.from) {
         right = mid - 1;
-      } else if (pos > child.pmRange.to) {
-        left = mid + 1;
+        continue; // Skip rest of the loop
       }
+
+      if (pos > child.pmRange.to) {
+        left = mid + 1;
+        continue; // Skip the rest of the loop
+      }
+
+      // - The position lies on the left or right boundary of the node
+      if (
+        pos === child.pmRange.from &&
+        boundaryResolutionStrategy === BoundaryResolutionStrategy.Left &&
+        mid > 0
+      ) {
+        // pos: 3
+        //           \/
+        // ...|1--3|3--5|...
+        // But we want the node on the left.
+        return node.children[mid - 1];
+      } else if (
+        pos === child.pmRange.to &&
+        boundaryResolutionStrategy === BoundaryResolutionStrategy.Right &&
+        mid < node.children.length - 1
+      ) {
+        // pos: 3
+        //      \/
+        // ...|1--3|3--5|...
+        // But we want the node on the right
+        return node.children[mid + 1];
+      }
+
+      // - The position lies within this node
+      // * if there are no children, this must be the node
+      if (child.children.length === 0) return child;
+      // * otherwise search within the children of child
+      return this.findNodeByProsePos(pos, boundaryResolutionStrategy, child);
     }
     // If no child contains pos, return current node
     return node;
@@ -230,13 +276,24 @@ export class Tree {
     return result;
   }
 
+  invalidateLinenumberCache() {
+    this.shouldRecomputeLinenrs = true;
+  }
+
+  shouldUpdateLinenumbers() {
+    return this.shouldRecomputeLinenrs;
+  }
+
   computeLineNumbers(): Array<number> {
-    const arr: Array<number> = [];
-    this.traverseDepthFirst((node) => {
-      if (node.type === "code") {
-        arr.push(node.lineStart);
-      }
-    });
-    return arr;
+    if (this.shouldRecomputeLinenrs) {
+      this.linenrs = [];
+      this.traverseDepthFirst((node) => {
+        if (node.type === "code") {
+          this.linenrs.push(node.lineStart);
+        }
+      });
+    }
+    this.shouldRecomputeLinenrs = false;
+    return this.linenrs;
   }
 }
