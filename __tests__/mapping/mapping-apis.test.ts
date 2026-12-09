@@ -97,7 +97,7 @@ test("findNodeByTextOffset", () => {
     expect(node!.tagRange).toStrictEqual({ from: 0, to: 6 });
     expect(node!.pmRange).toStrictEqual({ from: 0, to: 8 });
     expect(node!.suffixSize).toBe(1);
-    expect(node!.title).toBe(null);
+    expect(node!.title).toBeNull();
   }
 });
 
@@ -119,7 +119,7 @@ test("findNodeByProsePos", () => {
     expect(node!.tagRange).toStrictEqual({ from: 0, to: 6 });
     expect(node!.pmRange).toStrictEqual({ from: 0, to: 8 });
     expect(node!.suffixSize).toBe(1);
-    expect(node!.title).toBe(null);
+    expect(node!.title).toBeNull();
   }
   {
     const node = tree.findNodeByProsePos(8);
@@ -130,7 +130,7 @@ test("findNodeByProsePos", () => {
     expect(node!.tagRange).toStrictEqual({ from: 0, to: 6 });
     expect(node!.pmRange).toStrictEqual({ from: 0, to: 8 });
     expect(node!.suffixSize).toBe(1);
-    expect(node!.title).toBe(null);
+    expect(node!.title).toBeNull();
   }
   // Note here that the document looks as follows
   //   (0 markdown (1 Text (# Test) 7) 8) (8 newline 9)
@@ -145,6 +145,6 @@ test("findNodeByProsePos", () => {
     expect(node!.tagRange).toStrictEqual({ from: 6, to: 7 });
     expect(node!.pmRange).toStrictEqual({ from: 8, to: 9 });
     expect(node!.suffixSize).toBe(0);
-    expect(node!.title).toBe(null);
+    expect(node!.title).toBeNull();
   }
 });

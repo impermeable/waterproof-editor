@@ -45,7 +45,7 @@ export class Mapping {
     tMap: TagConfiguration,
     serializer: DocumentSerializer,
     tree: Tree,
-    private nodeChangeCallback: () => void,
+    private readonly nodeChangeCallback: () => void,
   ) {
     this.serializer = serializer;
     this.textUpdate = new TextUpdate();

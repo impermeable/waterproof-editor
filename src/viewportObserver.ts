@@ -5,8 +5,8 @@ import { Mapping, pmIndex } from "./mapping";
  * Handles intersection observation of editor DOM nodes to compute and emit viewport hints.
  */
 export class ViewportObserver {
-  private observer: IntersectionObserver;
-  private pmPosOfVisibleNodes: Set<number> = new Set();
+  private readonly observer: IntersectionObserver;
+  private readonly pmPosOfVisibleNodes: Set<number> = new Set();
 
   /**
    * @param getView Function used to return the current view.
