@@ -6,7 +6,6 @@ import {
   CompletionSource,
   autocompletion,
   snippet,
-  acceptCompletion,
   completionStatus,
   hasNextSnippetField,
   nextSnippetField,
@@ -31,8 +30,11 @@ import { EditorView } from "prosemirror-view";
 import { customTheme } from "./color-scheme";
 import { renderIcon } from "../autocomplete";
 import { EmbeddedCodeMirrorEditor } from "../embedded-codemirror";
+import { acceptSelectedOrFirst } from "../embedded-codemirror/embedded-codemirror-keymap";
 import { linter, LintSource, Diagnostic, lintGutter } from "@codemirror/lint";
 import { INPUT_AREA_PLUGIN_KEY } from "../inputArea";
+import { dynamicCompletions } from "./dynamic-completions";
+import { shapesOf, proofStepContinuations } from "./proof-step-continuations";
 import {
   EmptyCodePlaceholders,
   LanguageConfiguration,
@@ -132,6 +134,20 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
       return null;
     };
 
+    // Continuations of a proof step whose first hole was filled in by hand,
+    // like `it holds that ...` after `By positivity of dist_Y`.
+    const shapes = shapesOf(completions);
+    const continuationSource: CompletionSource = (context) => {
+      const line = context.state.doc.lineAt(context.pos);
+      return proofStepContinuations(
+        line.text.slice(0, context.pos - line.from),
+        line.text.slice(context.pos - line.from),
+        context.pos,
+        shapes,
+        this._dynamicCompletions.map((c) => c.label),
+      );
+    };
+
     // inline definition of the symbol completion source. (Used for completions of the form `\reals` for ℝ).
     const symbolCompletionSource: CompletionSource = (
       context: CompletionContext,
@@ -223,9 +239,18 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
         autocompletion({
           override: [
             tacticCompletionSource,
+            continuationSource,
             this.dynamicCompletionSource,
             symbolCompletionSource,
           ],
+          // After accepting a defined name, offer how the proof step continues.
+          // (Compared by label: the language server sends a new list of names
+          // after every edit, so the popup may still show older objects.)
+          activateOnCompletion: (completion) =>
+            this._dynamicCompletions.some((c) => c.label === completion.label),
+          // Nothing selected, so Enter at the end of a line starts a new line.
+          // See `acceptSelectedOrFirst`.
+          selectOnOpen: false,
           icons: false,
           addToOptions: [renderIcon],
           defaultKeymap: false,
@@ -238,11 +263,11 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
           {
             key: "Tab",
             run: (target: CodeMirror) => {
-              // Check whether a completion is active
-              const status = completionStatus(target.state);
-              if (status !== null) {
-                // if there is an active completion, then accept it
-                return acceptCompletion(target);
+              // If a completion popup is open, accept the selected or first
+              // entry. (Not while completions are still being looked up: then
+              // Tab moves on, like when no popup is open.)
+              if (acceptSelectedOrFirst(target)) {
+                return true;
               } else if (hasNextSnippetField(target.state)) {
                 // if there is not, but there is a next field in the snippet
                 // move to the next field
@@ -457,18 +482,14 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
    */
   dynamicCompletionSource: CompletionSource = (
     context: CompletionContext,
-  ): Promise<CompletionResult | null> => {
-    return new Promise((resolve, _reject) => {
-      const before = context.matchBefore(/\w/);
-      // If completion wasn't explicitly started and there
-      // is no word before the cursor, don't open completions.
-      if (!context.explicit && !before) resolve(null);
-      resolve({
-        from: before ? before.from : context.pos,
-        options: this._dynamicCompletions,
-        validFor: /[^ ]*/,
-      });
-    });
+  ): CompletionResult | null => {
+    const line = context.state.doc.lineAt(context.pos);
+    return dynamicCompletions(
+      line.text.slice(0, context.pos - line.from),
+      context.pos,
+      context.explicit,
+      this._dynamicCompletions,
+    );
   };
 
   /**
