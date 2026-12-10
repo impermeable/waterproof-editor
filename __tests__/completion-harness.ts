@@ -25,6 +25,7 @@ import {
   WaterproofSymbol,
 } from "../src/api";
 import { configuration, parse } from "../src/markdown-defaults";
+import { intersectionObserverMock } from "./intersectionObserverMock";
 
 // Typing speeds, relative to CodeMirror's defaults: completions are looked up
 // once typing pauses for 100ms (`activateOnTypingDelay`), and the popup ignores
@@ -77,11 +78,7 @@ export function mountCell(
   cursor = text.length,
 ): MountedCell {
   //@ts-expect-error Exposes sufficient API for the tests to work
-  global.IntersectionObserver = jest.fn(() => ({
-    observe: jest.fn(),
-    unobserve: jest.fn(),
-    disconnect: jest.fn(),
-  }));
+  global.IntersectionObserver = intersectionObserverMock;
 
   // Like `editor.applyEdit.integration.test.ts`: these need a real layout.
   jest
