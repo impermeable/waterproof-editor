@@ -25,6 +25,7 @@ import {
   WaterproofSymbol,
 } from "../src/api";
 import { configuration, parse } from "../src/markdown-defaults";
+import { intersectionObserverMock } from "./intersectionObserverMock";
 
 // Typing speeds, relative to CodeMirror's defaults: completions are looked up
 // once typing pauses for 100ms (`activateOnTypingDelay`), and the popup ignores
@@ -76,8 +77,10 @@ export function mountCell(
   text = "",
   cursor = text.length,
 ): MountedCell {
+  //@ts-expect-error Exposes sufficient API for the tests to work
+  global.IntersectionObserver = intersectionObserverMock;
+
   // Like `editor.applyEdit.integration.test.ts`: these need a real layout.
-  jest.spyOn(WaterproofEditor.prototype, "handleScroll").mockImplementation();
   jest
     //@ts-expect-error private method
     .spyOn(WaterproofEditor.prototype, "informCodemirrorViews")
@@ -103,12 +106,19 @@ export function mountCell(
       exercise: { statement: "", closing: "" },
       containerOpenTag: "",
     },
+    sendViewPortHints: false,
+    initialValues: {
+      showLineNrs: false,
+      showMenuItems: false,
+      teacherMode: false,
+      themeStyle: ThemeStyle.Light,
+    },
   };
   const element = document.createElement("div");
   document.body.appendChild(element);
   mounted.push(element);
 
-  const editor = new WaterproofEditor(element, config, ThemeStyle.Light);
+  const editor = new WaterproofEditor(element, config);
   editor.init(inputCell(text));
   editor.handleCompletions(completions.documentNames ?? []);
 

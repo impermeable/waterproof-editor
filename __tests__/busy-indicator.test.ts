@@ -1,6 +1,7 @@
 /**
  * @jest-environment jsdom
  */
+import { intersectionObserverMock } from "./intersectionObserverMock";
 import { EditorView, GutterMarker } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import {
@@ -15,6 +16,9 @@ import {
 const MOCK_MAPPING_OFFSET = 67;
 
 jest.mock("prosemirror-dev-tools", () => ({ applyDevTools: () => {} }));
+
+//@ts-ignore
+global.IntersectionObserver = intersectionObserverMock;
 
 jest.mock("../src/mapping/mapping", () => {
   const actual = jest.requireActual("../src/mapping/mapping");
@@ -51,12 +55,26 @@ const cfg: WaterproofEditorConfig = {
   ],
   symbols: [],
   tagConfiguration: configuration("coq"),
+  initialValues: {
+    themeStyle: ThemeStyle.Light,
+    teacherMode: false,
+    showLineNrs: false,
+    showMenuItems: false,
+  },
+  sendViewPortHints: false,
+  templates: {
+    containerOpenTag: "",
+    example: "",
+    exercise: {
+      closing: "",
+      statement: "",
+    },
+  },
 };
 
 function makeWaterproofEditor(): WaterproofEditor {
   const el = document.createElement("div");
-  jest.spyOn(WaterproofEditor.prototype, "handleScroll").mockImplementation();
-  const editor = new WaterproofEditor(el, cfg, ThemeStyle.Light);
+  const editor = new WaterproofEditor(el, cfg);
   editor.init("");
   return editor;
 }

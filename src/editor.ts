@@ -14,7 +14,6 @@ import {
 import { ReplaceAroundStep, ReplaceStep, Step } from "prosemirror-transform";
 import { EditorView } from "prosemirror-view";
 import { undo, redo, history } from "prosemirror-history";
-import { constructDocument } from "./document/construct-document";
 
 import {
   DocChange,
@@ -67,9 +66,11 @@ import {
 } from "./commands/insert-command";
 import { InsertionPlace } from "./commands";
 import { deleteSelection } from "./commands/commands";
-import { Mapping } from "./mapping";
+import { Mapping, pmIndex, textOffset } from "./mapping";
 import { ProgressBar } from "./progressBar";
 import { studentHiddenPlugin } from "./student-hidden";
+import { constructDocAndMapping } from "./constructFromDocString";
+import { ViewportObserver } from "./viewportObserver";
 
 /** Type that contains a diagnostics object fit for use in the ProseMirror editor context. */
 export type DiagnosticObjectProse = {
@@ -141,16 +142,14 @@ export class WaterproofEditor implements MessageHandlerEditor {
 
   private oldOffsetChecked: number | null = null;
 
+  private readonly viewportHintObserver: ViewportObserver;
+
   /**
    * Create a new WaterproofEditor instance.
    * @param editorElement The HTML element where the editor will be inserted in the document
    * @param config The configuration of the editor to use.
    */
-  constructor(
-    editorElement: HTMLElement,
-    config: WaterproofEditorConfig,
-    private readonly initialThemeStyle: ThemeStyle,
-  ) {
+  constructor(editorElement: HTMLElement, config: WaterproofEditorConfig) {
     this._editorElem = editorElement;
     this.currentProseDiagnostics = [];
     this._editorConfig = config;
@@ -165,6 +164,11 @@ export class WaterproofEditor implements MessageHandlerEditor {
     if (userAgent.includes("Linux")) this._userOS = OS.Linux;
 
     this._progressBar = new ProgressBar(editorElement);
+    this.viewportHintObserver = new ViewportObserver(
+      () => this._view,
+      () => this._mapping,
+      (from, to) => this._editorConfig.api.viewportHint(from, to),
+    );
   }
 
   init(content: string, version: number = 1) {
@@ -177,19 +181,24 @@ export class WaterproofEditor implements MessageHandlerEditor {
     }
 
     const blocks = this._editorConfig.documentConstructor(content);
-    const proseDoc = constructDocument(blocks);
+    // const proseDoc = constructDocument(blocks);
 
-    this._mapping = new Mapping(
+    const [proseDoc, mapping] = constructDocAndMapping(
       blocks,
       version,
       this._editorConfig.tagConfiguration,
       this._serializer,
+      () => this.viewportHintObserver.reobserve(this._view?.dom),
     );
+
+    this._mapping = mapping;
+
     this.createProseMirrorEditor(proseDoc);
 
     /** Ask for line numbers */
     this.updateLineNumbers();
-    this.handleScroll(window.innerHeight);
+
+    this.viewportHintObserver.reobserve(this._view?.dom);
 
     // notify host that the editor is ready
     console.log("Editor ready, notifying extension");
@@ -201,14 +210,17 @@ export class WaterproofEditor implements MessageHandlerEditor {
     if (this._mapping?.version == version) return;
 
     const blocks = this._editorConfig.documentConstructor(content);
-    const proseDoc = constructDocument(blocks);
 
-    this._mapping = new Mapping(
+    const [proseDoc, mapping] = constructDocAndMapping(
       blocks,
       version,
       this._editorConfig.tagConfiguration,
       this._serializer,
+      () => this.viewportHintObserver.reobserve(this._view?.dom),
     );
+
+    this._mapping = mapping;
+
     const newState = EditorState.create({
       doc: proseDoc,
       plugins: this._view.state.plugins,
@@ -219,7 +231,6 @@ export class WaterproofEditor implements MessageHandlerEditor {
 
     /** Ask for line numbers */
     this.updateLineNumbers();
-    this.handleScroll(window.innerHeight);
   }
 
   private get state(): EditorState | undefined {
@@ -377,7 +388,7 @@ export class WaterproofEditor implements MessageHandlerEditor {
     return [
       history(),
       createHintPlugin(),
-      inputAreaPlugin,
+      inputAreaPlugin(this._editorConfig.initialValues.teacherMode),
       updateStatusPlugin(this),
       mathPlugin,
       switchableViewPlugin(this._editorConfig),
@@ -386,7 +397,8 @@ export class WaterproofEditor implements MessageHandlerEditor {
         this._editorConfig.completions,
         this._editorConfig.symbols,
         this,
-        this.initialThemeStyle,
+        this._editorConfig.initialValues.themeStyle,
+        this._editorConfig.initialValues.showLineNrs,
         this._editorConfig.emptyCodePlaceholders,
         this._editorConfig.languageConfig,
       ),
@@ -396,6 +408,7 @@ export class WaterproofEditor implements MessageHandlerEditor {
         this._editorConfig.tagConfiguration,
         this._editorConfig.menubarEntries,
         this._editorConfig.templates,
+        this._editorConfig.initialValues.showMenuItems,
       ),
       keymap({
         "Mod-h": () => {
@@ -444,48 +457,75 @@ export class WaterproofEditor implements MessageHandlerEditor {
   }
 
   /**
-   * Returns the text content of specified parts of the document as well as the positions where the text starts.
+   * Returns the text content of (parts of) the document as well as the positions where the text starts and ends.
    *
    * Does not use the serializer, but extracts the text content directly from the nodes.
-   * @param include Types of content to include.
+   * @param include Types of content to include. The default option {@linkcode TextContentOfSpecifier.ALL} selects all text content in the document!
+   * For the container nodes, the specifier indicates if the text content of the children should be included as well (in accordance with the specifier).
+   * Examples:
+   * - if the specifier is `TextContentOfSpecifier.MARKDOWN | TextContentOfSpecifier.CODE`, then the text content of all markdown and code nodes will be included, but not the text content of math nodes.
+   * - if the specifier is `TextContentOfSpecifier.CODE` then the text content of all code nodes on the top level will be included, but not the text content of markdown or math nodes, nor the text content of code cells inside containers (like input areas).
+   * - if the `TextContentOfSpecifier.CODE | TextContentOfSpecifier.INPUT_AREA` is used, then the text content of all code nodes on the top level will be included, as well as the text content of code cells inside input areas.
+   * @returns An array containing the text contents of the selected nodes.
+   * The array contains subarrays which contain the text content in the first slot and information on the node in
+   * the second.
+   * The information on the node is an object specifying:
+   * - `start`: The start of the text in the text document (before the first character).
+   * - `end`: The end of the text in the text document (after the last character in the document).
+   * - `parent`: The type of the parent node.
    */
-  public textContentOfInputAreas(
-    include: number = 0,
-  ): Array<[string, { start: number; end: number }]> {
+  public textContent(
+    include: number = TextContentOfSpecifier.ALL,
+  ): Array<[string, { start: number; end: number; parent: string }]> {
     if (!this._view || this._mapping === undefined) return [];
     const mapping = this._mapping;
-    const contents: Array<[string, { start: number; end: number }]> = [];
+    const contents: Array<
+      [
+        string,
+        {
+          start: number;
+          end: number;
+          parent: string;
+        },
+      ]
+    > = [];
 
-    const includeMarkdown = include & TextContentOfSpecifier.MARKDOWN;
-    const includeCode = include & TextContentOfSpecifier.CODE;
-    const includeMath = include & TextContentOfSpecifier.MATH_DISPLAY;
+    const includedTypes = new Set([
+      ...(include & TextContentOfSpecifier.MARKDOWN
+        ? [WaterproofSchema.nodes.markdown]
+        : []),
+      ...(include & TextContentOfSpecifier.CODE
+        ? [WaterproofSchema.nodes.code]
+        : []),
+      ...(include & TextContentOfSpecifier.MATH_DISPLAY
+        ? [WaterproofSchema.nodes.math_display]
+        : []),
+    ]);
+    const descendableTypes = new Set([
+      ...(include & TextContentOfSpecifier.INPUT_AREA
+        ? [WaterproofSchema.nodes.input]
+        : []),
+      ...(include & TextContentOfSpecifier.HINT
+        ? [WaterproofSchema.nodes.hint]
+        : []),
+    ]);
 
-    this._view.state.doc.descendants((node, _pos, parent) => {
-      // node type should be in include
-      if (
-        parent !== null &&
-        parent.type === WaterproofSchema.nodes.input &&
-        (include === undefined ||
-          (node.type === WaterproofSchema.nodes.markdown && includeMarkdown) ||
-          (node.type === WaterproofSchema.nodes.code && includeCode) ||
-          (node.type === WaterproofSchema.nodes.math_display && includeMath))
-      ) {
-        // TODO: This is a bit strange since we are converting the positions using the mapping.
-        // Should we *always* do this, even in cases where we are not necessarily dealing with the raw text file?
-
+    this._view.state.doc.descendants((node, pos, parent) => {
+      if (parent !== null && includedTypes.has(node.type)) {
         // The +1 gives us the prose position inside the text node
         contents.push([
           node.textContent,
           {
-            start: mapping.pmIndexToTextOffset(_pos + 1),
-            end: mapping.pmIndexToTextOffset(_pos + 1 + node.nodeSize),
+            start: mapping.pmIndexToTextOffset(pmIndex(pos + 1)),
+            end: mapping.pmIndexToTextOffset(pmIndex(pos + node.nodeSize - 1)),
+            parent: parent.type.name,
           },
         ]);
-        return false;
       }
-      const shouldDescend =
-        parent !== null && node.type === WaterproofSchema.nodes.input;
-      return shouldDescend;
+      return (
+        node.type === WaterproofSchema.nodes.doc ||
+        descendableTypes.has(node.type)
+      );
     });
     return contents;
   }
@@ -553,16 +593,18 @@ export class WaterproofEditor implements MessageHandlerEditor {
     if (this._mapping === undefined)
       throw new Error(" Mapping is undefined, cannot synchronize with vscode");
     this._editorConfig.api.cursorChange(
-      this._mapping.pmIndexToTextOffset(pos.$head.pos),
+      this._mapping.pmIndexToTextOffset(pmIndex(pos.$head.pos)),
     );
   }
 
   /** Called on every transaction update in which the textdocument was modified */
   private updateLineNumbers() {
     if (!this._view || !this._mapping) return;
-    const nrs = this._mapping.computeLineNumbers();
-    const tr = this._view.state.tr.setMeta(CODE_PLUGIN_KEY, nrs);
-    this._view.dispatch(tr);
+    if (this._mapping.shouldUpdateLinenumbers) {
+      const nrs = this._mapping.computeLineNumbers();
+      const tr = this._view.state.tr.setMeta(CODE_PLUGIN_KEY, nrs);
+      this._view.dispatch(tr);
+    }
   }
 
   /**
@@ -587,52 +629,6 @@ export class WaterproofEditor implements MessageHandlerEditor {
     if (!view) return;
     const func = type === HistoryChange.Undo ? undo : redo;
     func(view.state, view.dispatch, view);
-  }
-
-  public handleScroll(innerHeight: number) {
-    if (!this._view) return;
-    const posTop = this._view.posAtCoords({ left: 10, top: 80 }) ?? {
-      pos: 0,
-      inside: -1,
-    };
-    const posBottom = this._view.posAtCoords({
-      left: 10,
-      top: innerHeight,
-    }) ?? { pos: this._view.state.doc.content.size, inside: -1 };
-
-    if (posBottom == null || posTop == null) {
-      console.log(
-        "Invalid positions, skipping viewport hint.",
-        posTop,
-        posBottom,
-      );
-      return;
-    }
-
-    // Get the offset before/after the node to overestimate the viewport
-    const pmOffsetStart = this._view.state.doc.resolve(posTop.pos).start();
-    const pmOffsetEnd = this._view.state.doc.resolve(posBottom.pos).end();
-
-    // Translate postions to line/offset
-    let offsetStart;
-    try {
-      offsetStart = this._mapping?.pmIndexToTextOffset(pmOffsetStart);
-    } catch {
-      offsetStart = pmOffsetStart;
-    }
-    let offsetEnd;
-    try {
-      offsetEnd = this._mapping?.pmIndexToTextOffset(pmOffsetEnd);
-    } catch {
-      offsetEnd = pmOffsetEnd;
-    }
-
-    if (offsetStart == null || offsetEnd == null) {
-      console.log("Invalid offsets, skipping viewport hint.");
-      return;
-    }
-
-    this._editorConfig.api.viewportHint(offsetStart, offsetEnd);
   }
 
   /**
@@ -718,8 +714,8 @@ export class WaterproofEditor implements MessageHandlerEditor {
     if (!this._view || !this._mapping) return undefined;
     let from: number, to: number;
     try {
-      from = this._mapping.textOffsetToPmIndex(edit.start);
-      to = this._mapping.textOffsetToPmIndex(edit.end);
+      from = this._mapping.textOffsetToPmIndex(textOffset(edit.start));
+      to = this._mapping.textOffsetToPmIndex(textOffset(edit.end));
     } catch {
       return undefined;
     }
@@ -757,6 +753,7 @@ export class WaterproofEditor implements MessageHandlerEditor {
       show: this._lineNumbersShown,
     });
     view.dispatch(tr);
+    this._mapping?.getMapping().invalidateLinenumberCache();
     this.updateLineNumbers();
   }
 
@@ -816,7 +813,9 @@ export class WaterproofEditor implements MessageHandlerEditor {
 
     if (this._mapping === undefined || this._view === undefined) return;
 
-    const pmPos: number = this._mapping.textOffsetToPmIndex(busyPos);
+    const pmPos: number = this._mapping.textOffsetToPmIndex(
+      textOffset(busyPos),
+    );
 
     const views = CODE_PLUGIN_KEY.getState(this._view.state)?.activeNodeViews;
     if (views === undefined) return;
@@ -862,8 +861,8 @@ export class WaterproofEditor implements MessageHandlerEditor {
 
     // Map the positions
     const newDiags = diagnostics.map((d) => {
-      const start = map.textOffsetToPmIndex(d.startOffset);
-      const end = map.textOffsetToPmIndex(d.endOffset);
+      const start = map.textOffsetToPmIndex(textOffset(d.startOffset));
+      const end = map.textOffsetToPmIndex(textOffset(d.endOffset));
 
       return toProseDiagnostic(d, start, end);
     });
@@ -885,8 +884,8 @@ export class WaterproofEditor implements MessageHandlerEditor {
     const map = this._mapping;
     if (map === undefined) return false;
 
-    const start = map.textOffsetToPmIndex(toRemove.startOffset);
-    const end = map.textOffsetToPmIndex(toRemove.endOffset);
+    const start = map.textOffsetToPmIndex(textOffset(toRemove.startOffset));
+    const end = map.textOffsetToPmIndex(textOffset(toRemove.endOffset));
 
     const oldLength = this.currentProseDiagnostics.length;
     this.currentProseDiagnostics = this.currentProseDiagnostics.filter(
@@ -934,8 +933,8 @@ export class WaterproofEditor implements MessageHandlerEditor {
     const next = new Array<DiagnosticObjectProse>(diagnostics.length);
     for (let i = 0; i < diagnostics.length; i++) {
       const diag = diagnostics[i];
-      const start = map.textOffsetToPmIndex(diag.startOffset);
-      const end = map.textOffsetToPmIndex(diag.endOffset);
+      const start = map.textOffsetToPmIndex(textOffset(diag.startOffset));
+      const end = map.textOffsetToPmIndex(textOffset(diag.endOffset));
       if (start >= end) continue;
 
       next[i] = toProseDiagnostic(diag, start, end);
