@@ -71,6 +71,12 @@ import { ProgressBar } from "./progressBar";
 import { studentHiddenPlugin } from "./student-hidden";
 import { constructDocAndMapping } from "./constructFromDocString";
 import { ViewportObserver } from "./viewportObserver";
+import {
+  createEphemeralWidgetPlugin,
+  EphemeralWidgetSpec,
+  setEphemeralWidgets,
+} from "./widgets";
+import { widgetPlugin } from "./widgets/persistentwidgetPlugin";
 
 /** Type that contains a diagnostics object fit for use in the ProseMirror editor context. */
 export type DiagnosticObjectProse = {
@@ -267,9 +273,7 @@ export class WaterproofEditor implements MessageHandlerEditor {
               this._editorConfig.api.documentChange(change);
             } catch (error: unknown) {
               const err = error as
-                | MappingError
-                | TextUpdateError
-                | NodeUpdateError;
+                MappingError | TextUpdateError | NodeUpdateError;
               console.error(
                 "Error while applying step to mapping, the edit will **not** be applied!",
               );
@@ -385,7 +389,12 @@ export class WaterproofEditor implements MessageHandlerEditor {
 
   /** Create the array of plugins used by the prosemirror editor */
   private createPluginsArray(): Plugin[] {
-    return [
+    const widgets = this._editorConfig.widgets;
+    const enableWidgets =
+      widgets !== undefined &&
+      (widgets.text !== undefined || widgets.container !== undefined);
+
+    const pluginsArray = [
       history(),
       createHintPlugin(),
       inputAreaPlugin(this._editorConfig.initialValues.teacherMode),
@@ -393,6 +402,7 @@ export class WaterproofEditor implements MessageHandlerEditor {
       mathPlugin,
       switchableViewPlugin(this._editorConfig),
       studentHiddenPlugin,
+      createEphemeralWidgetPlugin([]),
       codePlugin(
         this._editorConfig.completions,
         this._editorConfig.symbols,
@@ -445,6 +455,42 @@ export class WaterproofEditor implements MessageHandlerEditor {
         "Mod-.": selectParentNode,
       }),
     ];
+
+    if (enableWidgets) {
+      console.log("Widgets registered, enabling widget plugisn");
+      pluginsArray.push(
+        widgetPlugin({
+          text: widgets.text ?? {},
+          container: widgets.container ?? {},
+        }),
+      );
+    }
+
+    return pluginsArray;
+  }
+
+  public createDecorationWidgets(widgets: Array<EphemeralWidgetSpec>): boolean {
+    if (!this._view) return false;
+    const tr = this._view.state.tr;
+    const newTr = setEphemeralWidgets(
+      tr,
+      widgets.map((w) => {
+        return {
+          ...w,
+          pos: this._mapping?.textOffsetToPmIndex(textOffset(w.pos)) ?? w.pos,
+        };
+      }),
+    );
+    this._view.dispatch(newTr);
+    return true;
+  }
+
+  public clearDecorationWidgets(): boolean {
+    if (!this._view) return false;
+    const tr = this._view.state.tr;
+    const newTr = setEphemeralWidgets(tr, []);
+    this._view.dispatch(newTr);
+    return true;
   }
 
   /**

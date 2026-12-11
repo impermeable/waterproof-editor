@@ -37,7 +37,10 @@ export class NodeUpdate {
       case "code":
         return [this.tagConf.code.openTag, this.tagConf.code.closeTag];
       case "hint":
-        return [this.tagConf.hint.openTag(title), this.tagConf.hint.closeTag];
+        return [
+          this.tagConf.hint.openTag(title),
+          this.tagConf.hint.closeTag(title),
+        ];
       case "input":
         return [this.tagConf.input.openTag, this.tagConf.input.closeTag];
       case "math_display":
@@ -45,7 +48,7 @@ export class NodeUpdate {
       case "container":
         return [
           this.tagConf.container.openTag(title),
-          this.tagConf.container.closeTag,
+          this.tagConf.container.closeTag(title),
         ];
       case "student_hidden":
         return [

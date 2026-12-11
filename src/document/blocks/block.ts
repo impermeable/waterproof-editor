@@ -10,6 +10,8 @@ export enum BLOCK_NAME {
   NEWLINE = "newline",
   CONTAINER = "container",
   STUDENT_HIDDEN = "student_hidden",
+  CONTAINER_WIDGET = "container_widget",
+  TEXT_WIDGET = "text_widget",
 }
 
 export interface BlockRange {

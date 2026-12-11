@@ -20,7 +20,7 @@ export function configuration(languageId: string): TagConfiguration {
     },
     hint: {
       openTag: (title: string) => `<hint title="${title}">`,
-      closeTag: "</hint>",
+      closeTag: () => "</hint>",
       openRequiresNewline: false,
       closeRequiresNewline: false,
     },
@@ -38,7 +38,19 @@ export function configuration(languageId: string): TagConfiguration {
     },
     container: {
       openTag: (_name: string) => "",
-      closeTag: "",
+      closeTag: () => "",
+      openRequiresNewline: false,
+      closeRequiresNewline: false,
+    },
+    containerWidget: {
+      openTag: (id: string) => `<container-widget data-id="${id}">`,
+      closeTag: () => "</container-widget>",
+      openRequiresNewline: false,
+      closeRequiresNewline: false,
+    },
+    textWidget: {
+      openTag: (id: string) => `<text-widget data-id="${id}">`,
+      closeTag: () => "</text-widget>",
       openRequiresNewline: false,
       closeRequiresNewline: false,
     },

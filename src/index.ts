@@ -9,6 +9,7 @@ export {
   DocumentSerializer,
   DefaultTagSerializer,
 } from "./serialization/DocumentSerializer";
+export * from "./widgets";
 export { Node } from "prosemirror-model";
 export * from "./edit-utils";
 export { wrapInContainer, wrapInStudentHidden } from "./commands";

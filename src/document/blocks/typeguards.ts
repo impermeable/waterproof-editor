@@ -2,12 +2,14 @@ import { BLOCK_NAME, Block } from "./block";
 import {
   CodeBlock,
   ContainerBlock,
+  ContainerWidgetBlock,
   HintBlock,
   InputAreaBlock,
   MarkdownBlock,
   MathDisplayBlock,
   NewlineBlock,
   StudentHiddenBlock,
+  TextWidgetBlock,
 } from "./blocktypes";
 
 export const isInputAreaBlock = (block: Block): block is InputAreaBlock =>
@@ -27,3 +29,8 @@ export const isContainerBlock = (block: Block): block is ContainerBlock =>
 export const isStudentHiddenBlock = (
   block: Block,
 ): block is StudentHiddenBlock => block.type === BLOCK_NAME.STUDENT_HIDDEN;
+export const isContainerWidgetBlock = (
+  block: Block,
+): block is ContainerWidgetBlock => block.type === BLOCK_NAME.CONTAINER_WIDGET;
+export const isTextWidgetBlock = (block: Block): block is TextWidgetBlock =>
+  block.type === BLOCK_NAME.TEXT_WIDGET;

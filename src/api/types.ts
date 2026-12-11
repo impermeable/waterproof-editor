@@ -5,6 +5,8 @@ import { DocumentSerializer } from "../serialization/DocumentSerializer";
 import { WaterproofCompletion, WaterproofSymbol } from "./Completions";
 import { DocChange, WrappingDocChange } from "./DocChange";
 import { Severity } from "./Severity";
+import { TextWidget, WidgetInfo, ContainerWidget } from "../widgets";
+import { Node as PNode } from "prosemirror-model";
 
 export type Positioned<A> = {
   obj: A;
@@ -50,6 +52,11 @@ export type OpenCloseTag = {
   closeTag: string;
 };
 
+export type OpenCloseTagWithInfo = {
+  openTag: (info: string) => string;
+  closeTag: (info: string) => string;
+};
+
 export const enum TextContentOfSpecifier {
   CODE = 1, // = 001
   MARKDOWN = 2, // = 010
@@ -85,16 +92,12 @@ export type RequiresNewline = {
 export type TagConfiguration = {
   markdown: OpenCloseTag & RequiresNewline;
   code: OpenCloseTag & RequiresNewline;
-  hint: {
-    openTag: (title: string) => string;
-    closeTag: string;
-  } & RequiresNewline;
+  hint: OpenCloseTagWithInfo & RequiresNewline;
   input: OpenCloseTag & RequiresNewline;
   math: OpenCloseTag & RequiresNewline;
-  container: {
-    openTag: (name: string) => string;
-    closeTag: string;
-  } & RequiresNewline;
+  containerWidget: OpenCloseTagWithInfo & RequiresNewline;
+  textWidget: OpenCloseTagWithInfo & RequiresNewline;
+  container: OpenCloseTagWithInfo & RequiresNewline;
   studentHidden: OpenCloseTag & RequiresNewline;
 };
 
@@ -138,6 +141,20 @@ export type LanguageConfiguration = {
   languageSupport: LanguageSupport;
   highlightLight: HighlightStyle;
   highlightDark: HighlightStyle;
+};
+
+export type TextWidgetConstructor<T extends TextWidget = TextWidget> = new (
+  widgetInfo: WidgetInfo,
+  content: string,
+) => T;
+
+export type ContainerWidgetConstructor<
+  T extends ContainerWidget = ContainerWidget,
+> = new (widgetInfo: WidgetInfo, node: PNode) => T;
+
+export type Widgets = {
+  text?: Record<string, TextWidgetConstructor>;
+  container?: Record<string, ContainerWidgetConstructor>;
 };
 
 export type TemplateConfiguration = {
@@ -193,6 +210,9 @@ export type WaterproofEditorConfig = {
    * This name will show up in the editor when editing text in 'Markdown' cells.
    */
   markdownName?: string;
+
+  /** Widget registrations. Keyed by the widget's id */
+  widgets?: Widgets;
 
   /**
    * A function that can be used to convert a different markup variant into Markdown.

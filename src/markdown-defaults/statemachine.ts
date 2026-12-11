@@ -2,12 +2,14 @@ import { WaterproofDocument } from "../api";
 import {
   Block,
   CodeBlock,
+  ContainerWidgetBlock,
   HintBlock,
   InputAreaBlock,
   MarkdownBlock,
   MathDisplayBlock,
   NewlineBlock,
   StudentHiddenBlock,
+  TextWidgetBlock,
 } from "../document";
 
 enum ParserState {
@@ -15,10 +17,16 @@ enum ParserState {
   Markdown,
   /** Parsing the contents of a code block ` ```langid ` to ` ``` ` */
   Code,
-  /** Inside a LaTeX block (i.e. $$ ... $$) */
+  /** Inside a LaTeX block (i.e. $$...$$) */
   LaTeX,
-  /**  Parsing a hint title (i.e. after `<hint title="` until `"`) */
+  /** Parsing a hint title (i.e. after `<hint title="` until `"`) */
   HintTitle,
+  /** Parsing the opening tag and attributes of a text widget (i.e. after `<text-widget` until `>`).*/
+  TextWidgetOpen,
+  /** */
+  TextWidgetContent,
+  ContainerWidgetOpen,
+  ContainerWidgetContent,
 }
 
 enum NestedState {
@@ -30,15 +38,18 @@ enum NestedState {
   Input,
   /** Parsing as part of a student-hidden block */
   StudentHidden,
+  ContainerWidget,
 }
 
 /**
  * Parser for markdown documents.
  *
- * Next to the regular markdown and code parts this parser has predefined 'tags' for hints, input areas, and student-hidden blocks:
+ * Next to the regular markdown and code parts this parser has predefined 'tags' for hints, input areas, widgets, and student-hidden blocks:
  * * The content between `<hint title="{title}">` and ` </hint>` is turned into a hint cell, `{title}` will turn into the title that is displayed in the editor.
  * * The content between `<input-area>` and `</input-area>` is turned into an input area.
  * * The content between `<student-hidden>` and `</student-hidden>` is turned into a student-hidden block (only visible in teacher mode).
+ * * The content between `<text-widget data-id="{id}">` and `</text-widget>` is turned into a text widget.
+ * * The content between `<container-widget data-id="{id}">` and `</container-widget>` is turned into a container widget.
  * @param document The document to convert into a `WaterproofDocument`
  * @param config An object that may contain
  * - `language: string`: The language tag to use for the code cells. That is, the part of the ` ``` ` when opening a code block (` ```python ` for a python
@@ -77,6 +88,8 @@ export function parse(
   let lineStartCounter = 0;
 
   let hintTitle = "";
+  let widgetId = "";
+  let widgetAttrsString = "";
 
   let i = startParsingFrom;
   let newlineCounter = 0;
@@ -97,6 +110,14 @@ export function parse(
     studentHiddenOpenLength = studentHiddenOpen.length;
   const studentHiddenClose = "</student-hidden>",
     studentHiddenCloseLength = studentHiddenClose.length;
+  const textWidgetOpen = "<text-widget ",
+    textWidgetOpenLength = textWidgetOpen.length;
+  const textWidgetClose = "</text-widget>",
+    textWidgetCloseLength = textWidgetClose.length;
+  const containerWidgetOpen = "<container-widget ",
+    containerWidgetOpenLength = containerWidgetOpen.length;
+  const containerWidgetClose = "</container-widget>",
+    containerWidgetCloseLength = containerWidgetClose.length;
   const codeBlockOpen = "```" + language + "\n",
     codeBlockOpenLength = codeBlockOpen.length;
   const codeBlockClose = "\n```",
@@ -168,6 +189,14 @@ export function parse(
     return lookAhead(hintOpen);
   }
 
+  function opensTextWidgetBlock(): boolean {
+    return lookAhead(textWidgetOpen);
+  }
+
+  function opensContainerWidgetBlock(): boolean {
+    return lookAhead(containerWidgetOpen);
+  }
+
   function opensInputAreaBlock(): boolean {
     return lookAhead(inputAreaOpen);
   }
@@ -198,6 +227,14 @@ export function parse(
 
   function closesInputAreaBlock(): boolean {
     return lookAhead(inputAreaClose);
+  }
+
+  function closesTextWidgetBlock(): boolean {
+    return lookAhead(textWidgetClose);
+  }
+
+  function closesContainerWidgetBlock(): boolean {
+    return lookAhead(containerWidgetClose);
   }
 
   function closesStudentHiddenBlock(): boolean {
@@ -265,6 +302,20 @@ export function parse(
       rangeStartNested = i;
       state = ParserState.HintTitle;
       nested = NestedState.Hint;
+    } else if (nested === NestedState.None && opensTextWidgetBlock()) {
+      closeMarkdown();
+      setRangeStart();
+      setLineStart();
+      i += textWidgetOpenLength; // Skip `<text-widget `
+      widgetAttrsString = "";
+      state = ParserState.TextWidgetOpen;
+    } else if (nested === NestedState.None && opensContainerWidgetBlock()) {
+      closeMarkdown();
+      setRangeStart();
+      setLineStart();
+      i += containerWidgetOpenLength; // Skip `<container-widget `
+      widgetAttrsString = "";
+      state = ParserState.ContainerWidgetOpen;
     } else if (nested === NestedState.None && opensInputAreaBlock()) {
       closeMarkdown();
       setRangeStart();
@@ -300,6 +351,29 @@ export function parse(
       i += hintCloseLength; // Skip the </hint>
       backToMarkdown(true);
       hintTitle = "";
+    } else if (
+      nested === NestedState.ContainerWidget &&
+      closesContainerWidgetBlock()
+    ) {
+      closeMarkdown();
+      nested = NestedState.None; // MUST UN-NEST BEFORE EXTRACTING RANGES
+
+      const range = { from: getRangeStart(), to: i + textWidgetCloseLength };
+      const innerRange = { from: getInnerRangeStart(), to: i };
+
+      const widgetBlock = new ContainerWidgetBlock(
+        document.slice(innerRange.from, innerRange.to),
+        widgetId,
+        range,
+        innerRange,
+        getLineStart(),
+        innerBlocks,
+      );
+
+      pushBlock(widgetBlock);
+      i += containerWidgetCloseLength; // Skip the </container-widget>
+      backToMarkdown(true);
+      widgetId = "";
     } else if (nested === NestedState.Input && closesInputAreaBlock()) {
       closeMarkdown();
       nested = NestedState.None;
@@ -427,6 +501,32 @@ export function parse(
     }
   }
 
+  function handleWidgetOpenCase(isContainer: boolean): void {
+    while (i < stopParsingAt) {
+      const char = document[i];
+      if (char === ">") {
+        const idMatch = widgetAttrsString.match(/data-id="([^"]+)"/)?.[1];
+        widgetId = idMatch ?? "";
+
+        i++; // Skip the closing >
+
+        if (isContainer) {
+          nested = NestedState.ContainerWidget;
+          backToMarkdown(); // Initializes the inner block tracking variables
+          innerRangeStart = i; // Records where the widget's content starts for the outer block
+        } else {
+          state = ParserState.TextWidgetContent;
+          innerRangeStart = i;
+          setLineStart();
+        }
+        break;
+      } else {
+        widgetAttrsString += char;
+        checkNewlineAndIncrementI();
+      }
+    }
+  }
+
   while (i < stopParsingAt) {
     switch (state as ParserState) {
       case ParserState.Markdown:
@@ -440,6 +540,36 @@ export function parse(
         break;
       case ParserState.HintTitle:
         handleHintTitleCase();
+        break;
+      case ParserState.TextWidgetOpen:
+        handleWidgetOpenCase(false);
+        break;
+      case ParserState.ContainerWidgetOpen:
+        handleWidgetOpenCase(true);
+        break;
+      case ParserState.TextWidgetContent:
+        if (closesTextWidgetBlock()) {
+          const range = {
+            from: getRangeStart(),
+            to: i + textWidgetCloseLength,
+          };
+          const innerRange = { from: getInnerRangeStart(), to: i };
+          const content = document.slice(innerRange.from, innerRange.to);
+
+          const textWidgetBlock = new TextWidgetBlock(
+            content,
+            widgetId,
+            range,
+            innerRange,
+            getLineStart(),
+          );
+          pushBlock(textWidgetBlock);
+          i += textWidgetCloseLength; // Skip the </text-widget>
+          backToMarkdown();
+          widgetId = "";
+        } else {
+          checkNewlineAndIncrementI();
+        }
         break;
     }
   }

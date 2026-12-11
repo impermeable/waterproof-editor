@@ -75,7 +75,11 @@ export function closingTagStartsWithNewline(
   nodeType: NodeType,
   tagConf: TagConfiguration,
 ): boolean {
-  return (
-    tagConfForNodeType(nodeType, tagConf)?.closeTag.startsWith("\n") ?? false
-  );
+  // TODO: This should probably not return false when the nodetype is not even
+  // found in the configuration.
+  const entry = tagConfForNodeType(nodeType, tagConf);
+  if (!entry) return false;
+  const closeTag =
+    typeof entry.closeTag === "function" ? entry.closeTag("") : entry.closeTag;
+  return closeTag.startsWith("\n");
 }

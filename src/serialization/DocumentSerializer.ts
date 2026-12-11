@@ -1,6 +1,7 @@
 import { Fragment, Node } from "prosemirror-model";
 import { WaterproofSchema } from "../schema";
 import { TagConfiguration } from "../api";
+import { SchemaCell } from "../schema/schema";
 
 export function makeNeighbors(
   above: Node | null | undefined,
@@ -28,7 +29,21 @@ export class SerializationError extends Error {
   }
 }
 
-export abstract class DocumentSerializer {
+export type NeighborNodes = (skipNewlines: boolean) => {
+  nodeAbove: string | null;
+  nodeBelow: string | null;
+};
+
+export type AllSerializers = {
+  // All schema cells
+  [K in keyof typeof SchemaCell as `serialize${K}`]: (
+    node: Node,
+    parentNodeType: string | null,
+    neighbors: NeighborNodes,
+  ) => string;
+};
+
+export abstract class DocumentSerializer implements AllSerializers {
   /**
    * Describes how to turn a code node into a string representation.
    * @param codeNode The code node that is going to be serialized
@@ -44,14 +59,24 @@ export abstract class DocumentSerializer {
       nodeBelow: string | null;
     },
   ): string;
+
+  abstract serializeWidgetContent(
+    codeNode: Node,
+    parentNode: string | null,
+    neighbors: (skipNewlines: boolean) => {
+      nodeAbove: string | null;
+      nodeBelow: string | null;
+    },
+  ): string;
+
   /**
-   * Describes how to turn a math node into a string representation.
+   * Describes how to turn a math display node into a string representation.
    * @param mathNode The math node that is going to be serialized
    * @param parentNode The parent node of this node (if it has one)
    * @param neighbors Function that upon calling will return the neighbors of the node being serialized. When `skipNewlines` is set and the *direct* neighbors
    * of the node are newline nodes they will be skipped and the next nodes will be returned (if they exist).
    */
-  abstract serializeMath(
+  abstract serializeMathDisplay(
     mathNode: Node,
     parentNode: string | null,
     neighbors: (skipNewlines: boolean) => {
@@ -83,7 +108,7 @@ export abstract class DocumentSerializer {
    * @param neighbors Function that upon calling will return the neighbors of the node being serialized. When `skipNewlines` is set and the *direct* neighbors
    * of the node are newline nodes they will be skipped and the next nodes will be returned (if they exist).
    */
-  abstract serializeInput(
+  abstract serializeInputArea(
     inputNode: Node,
     parentNode: string | null,
     neighbors: (skipNewlines: boolean) => {
@@ -102,6 +127,15 @@ export abstract class DocumentSerializer {
    */
   abstract serializeHint(
     hintNode: Node,
+    parentNode: string | null,
+    neighbors: (skipNewlines: boolean) => {
+      nodeAbove: string | null;
+      nodeBelow: string | null;
+    },
+  ): string;
+
+  abstract serializeWidget(
+    widgetNode: Node,
     parentNode: string | null,
     neighbors: (skipNewlines: boolean) => {
       nodeAbove: string | null;
@@ -172,9 +206,9 @@ export abstract class DocumentSerializer {
       case WaterproofSchema.nodes.code:
         return this.serializeCode(node, parent, neighbors);
       case WaterproofSchema.nodes.math_display:
-        return this.serializeMath(node, parent, neighbors);
+        return this.serializeMathDisplay(node, parent, neighbors);
       case WaterproofSchema.nodes.input:
-        return this.serializeInput(node, parent, neighbors);
+        return this.serializeInputArea(node, parent, neighbors);
       case WaterproofSchema.nodes.hint:
         return this.serializeHint(node, parent, neighbors);
       case WaterproofSchema.nodes.container:
@@ -240,7 +274,18 @@ export class DefaultTagSerializer extends DocumentSerializer {
     );
   }
 
-  serializeMath(node: Node): string {
+  serializeWidgetContent(
+    node: Node,
+    _parentNode: string | null,
+    _neighbors: (skipNewlines: boolean) => {
+      nodeAbove: string | null;
+      nodeBelow: string | null;
+    },
+  ): string {
+    return node.textContent;
+  }
+
+  serializeMathDisplay(node: Node): string {
     return (
       this.tagConf.math.openTag + node.textContent + this.tagConf.math.closeTag
     );
@@ -254,7 +299,7 @@ export class DefaultTagSerializer extends DocumentSerializer {
     );
   }
 
-  serializeInput(node: Node): string {
+  serializeInputArea(node: Node): string {
     // Has child content
     const textContent: string[] = [];
     node.forEach((child) => {
@@ -268,6 +313,35 @@ export class DefaultTagSerializer extends DocumentSerializer {
       textContent.join("") +
       this.tagConf.input.closeTag
     );
+  }
+
+  serializeWidget(
+    widgetNode: Node,
+    _parentNode: string | null,
+    _neighbors: (skipNewlines: boolean) => {
+      nodeAbove: string | null;
+      nodeBelow: string | null;
+    },
+  ): string {
+    const isContainer = widgetNode.attrs.isContainer;
+    const textContent: string[] = [];
+    widgetNode.forEach((child) => {
+      const output = this.serializeNode(
+        child,
+        (isContainer ? "container" : "text") + "-widget",
+        () => {
+          return { nodeAbove: null, nodeBelow: null };
+        },
+      );
+      textContent.push(output);
+    });
+    const open = isContainer
+      ? this.tagConf.containerWidget.openTag(widgetNode.attrs.id)
+      : this.tagConf.textWidget.openTag;
+    const close = isContainer
+      ? this.tagConf.containerWidget.closeTag(widgetNode.attrs.id)
+      : this.tagConf.textWidget.closeTag;
+    return open + textContent.join("") + close;
   }
 
   serializeHint(node: Node): string {

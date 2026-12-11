@@ -23,6 +23,10 @@ export const code = (content: string): ProseNode => {
   return WaterproofSchema.nodes.code.create({}, text(content));
 };
 
+export const widgetContent = (content: string): ProseNode => {
+  return WaterproofSchema.nodes.widget_content.create({}, text(content));
+};
+
 // ##### With inner blocks #####
 
 /** Construct input area prosemirror node. */
@@ -38,6 +42,10 @@ export const hint = (title: string, childNodes: ProseNode[]): ProseNode => {
 /** Construct container prosemirror node. */
 export const container = (name: string, childNodes: ProseNode[]): ProseNode => {
   return WaterproofSchema.nodes.container.create({ name }, childNodes);
+};
+
+export const widget = (id: string, childNodes: ProseNode[]): ProseNode => {
+  return WaterproofSchema.nodes.widget.create({ id }, childNodes);
 };
 
 /** Construct a ProseMirror node of the student-hidden type */

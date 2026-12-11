@@ -10,11 +10,13 @@ import {
   mathDisplay,
   newline,
   studentHidden,
+  widget,
+  widgetContent,
 } from "./schema";
 
 const indentation = (level: number): string => "  ".repeat(level);
 const debugInfo = (block: Block): string =>
-  `{range=${block.range.from}-${block.range.to}}`;
+  `range=${block.range.from}-${block.range.to}`;
 
 /**
  * The child blocks of a grouping block: either an array of blocks, or a
@@ -214,6 +216,36 @@ export class CodeBlock implements Block {
 }
 
 /**
+ * TODO
+ */
+export class TextWidgetBlock implements Block {
+  public type = BLOCK_NAME.TEXT_WIDGET;
+
+  constructor(
+    public stringContent: string,
+    public widgetId: string,
+    public range: BlockRange,
+    public innerRange: BlockRange,
+    public lineStart: number,
+  ) {}
+
+  toProseMirror(): Node {
+    if (this.stringContent === "") {
+      const content = WaterproofSchema.nodes.widget_content.create();
+      return widget(this.widgetId, [content]);
+    }
+
+    return widget(this.widgetId, [widgetContent(this.stringContent)]);
+  }
+
+  debugPrint(level: number): void {
+    console.log(
+      `${indentation(level)}TextWidgetBlock(Id='${this.widgetId}') {${debugInfo(this)}}: {${this.stringContent.replaceAll("\n", String.raw`\n`)}}`,
+    );
+  }
+}
+
+/**
  * NewlineBlock are blocks that take the place of a newline that is significant in the document.
  * That is, the newline should be preserved
  */
@@ -270,6 +302,32 @@ export class ContainerBlock extends GroupingBlock {
 
   protected debugHeader(): string {
     return `ContainerBlock(${this.name}) {${debugInfo(this)}}`;
+  }
+}
+
+/**
+ * TODO
+ */
+export class ContainerWidgetBlock extends GroupingBlock {
+  public type = BLOCK_NAME.CONTAINER_WIDGET;
+
+  constructor(
+    stringContent: string,
+    public widgetId: string,
+    range: BlockRange,
+    innerRange: BlockRange,
+    lineStart: number,
+    childBlocks: ChildBlocks,
+  ) {
+    super(stringContent, range, innerRange, lineStart, childBlocks);
+  }
+
+  protected wrapChildNodes(childNodes: Node[]): Node {
+    return widget(this.widgetId, childNodes);
+  }
+
+  protected debugHeader(): string {
+    return `ContainerWidget(Id='${this.widgetId}') {${debugInfo(this)}}`;
   }
 }
 

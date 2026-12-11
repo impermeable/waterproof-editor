@@ -9,6 +9,8 @@ export const SchemaCell = {
   Newline: "newline",
   Container: "container",
   StudentHidden: "student_hidden",
+  Widget: "widget",
+  WidgetContent: "widget_content",
 } as const;
 
 export type SchemaKeys = keyof typeof SchemaCell;
@@ -90,6 +92,14 @@ export const WaterproofSchema = new Schema<SchemaNames | "doc" | "text">({
 
     //#endregion
 
+    widget_content: {
+      content: "text*",
+      atom: true,
+      toDOM() {
+        return ["div", {}, 0];
+      },
+    },
+
     /////// MATH DISPLAY //////
     //#region math-display
     math_display: {
@@ -128,6 +138,19 @@ export const WaterproofSchema = new Schema<SchemaNames | "doc" | "text">({
       },
     },
     //#endregion
+
+    /////// WIDGET //////
+    widget: {
+      content: "containercontent widget_content",
+      group: "cell",
+      attrs: {
+        id: { default: "" },
+        isContainer: { default: true, validate: "boolean" },
+      },
+      toDOM: (node) => {
+        return ["div", node.attrs, 0];
+      },
+    },
 
     student_hidden: {
       content: "containercontent+",
