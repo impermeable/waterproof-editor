@@ -2,9 +2,10 @@ import { Node as ProseNode } from "prosemirror-model";
 import { ReplaceStep } from "prosemirror-transform";
 import { Plugin, PluginKey, PluginSpec } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { Widgets } from "../api";
+import { Mapping, Widgets } from "../api";
 import { TextWidget } from "./textWidget";
 import { AbstractWidget } from "./abstractWidget";
+import { WaterproofEditor } from "../editor";
 
 type WidgetPluginState = {
   activeNodeViews: Set<AbstractWidget>;
@@ -25,7 +26,11 @@ function widgetIdFromNode(node: ProseNode): string {
   return typeof widgetId === "string" ? widgetId : "";
 }
 
-function createWidgetInstance(widgetDefinitions: Required<Widgets>) {
+function createWidgetInstance(
+  widgetDefinitions: Required<Widgets>,
+  editorRef: WaterproofEditor,
+  mappingRef: Mapping,
+) {
   // Function that given a prosenode constructs a widget
   return (
     node: ProseNode,
@@ -47,7 +52,7 @@ function createWidgetInstance(widgetDefinitions: Required<Widgets>) {
         throw new WidgetError(`No widget registered for type "${widgetType}"`);
       }
       const widget = new containerWidgetConstructor(
-        { node, getPos, view },
+        { node, getPos, view, mappingRef, editorRef },
         node,
       );
       pluginState.activeNodeViews.add(widget);
@@ -55,7 +60,7 @@ function createWidgetInstance(widgetDefinitions: Required<Widgets>) {
     }
 
     const widget = new widgetConstructor(
-      { node, getPos, view },
+      { node, getPos, view, mappingRef, editorRef },
       node.textContent,
     );
 
@@ -67,6 +72,8 @@ function createWidgetInstance(widgetDefinitions: Required<Widgets>) {
 
 const widgetPluginSpec = (
   widgetDefinitions: Required<Widgets>,
+  editorRef: WaterproofEditor,
+  mappingRef: Mapping,
 ): PluginSpec<WidgetPluginState> => {
   return {
     key: WIDGET_PLUGIN_KEY,
@@ -104,13 +111,21 @@ const widgetPluginSpec = (
     },
     props: {
       nodeViews: {
-        widget: createWidgetInstance(widgetDefinitions),
-        containerWidget: createWidgetInstance(widgetDefinitions),
+        widget: createWidgetInstance(widgetDefinitions, editorRef, mappingRef),
+        containerWidget: createWidgetInstance(
+          widgetDefinitions,
+          editorRef,
+          mappingRef,
+        ),
       },
     },
   };
 };
 
-export const widgetPlugin = (widgetDefinitions: Required<Widgets>) => {
-  return new Plugin(widgetPluginSpec(widgetDefinitions));
+export const widgetPlugin = (
+  widgetDefinitions: Required<Widgets>,
+  editorRef: WaterproofEditor,
+  mappingRef: Mapping,
+) => {
+  return new Plugin(widgetPluginSpec(widgetDefinitions, editorRef, mappingRef));
 };

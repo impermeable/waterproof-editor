@@ -273,7 +273,9 @@ export class WaterproofEditor implements MessageHandlerEditor {
               this._editorConfig.api.documentChange(change);
             } catch (error: unknown) {
               const err = error as
-                MappingError | TextUpdateError | NodeUpdateError;
+                | MappingError
+                | TextUpdateError
+                | NodeUpdateError;
               console.error(
                 "Error while applying step to mapping, the edit will **not** be applied!",
               );
@@ -459,10 +461,14 @@ export class WaterproofEditor implements MessageHandlerEditor {
     if (enableWidgets) {
       console.log("Widgets registered, enabling widget plugisn");
       pluginsArray.push(
-        widgetPlugin({
-          text: widgets.text ?? {},
-          container: widgets.container ?? {},
-        }),
+        widgetPlugin(
+          {
+            text: widgets.text ?? {},
+            container: widgets.container ?? {},
+          },
+          this,
+          this._mapping!,
+        ),
       );
     }
 

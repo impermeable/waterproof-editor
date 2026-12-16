@@ -26,8 +26,4 @@ export abstract class ContainerWidget<
   protected dispatchTransaction(tr: Transaction) {
     this.view.dispatch(tr);
   }
-
-  protected get tr(): Transaction {
-    return this.info.view.state.tr;
-  }
 }
