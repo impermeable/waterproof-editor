@@ -264,8 +264,9 @@ export class CodeBlockView extends EmbeddedCodeMirrorEditor {
             key: "Tab",
             run: (target: CodeMirror) => {
               // If a completion popup is open, accept the selected or first
-              // entry. (Not while completions are still being looked up: then
-              // Tab moves on, like when no popup is open.)
+              // entry. (While completions are still being looked up, only a
+              // `\` symbol is accepted. Otherwise Tab moves on, like when no
+              //  popup is open.)
               if (acceptSelectedOrFirst(target)) {
                 return true;
               } else if (hasNextSnippetField(target.state)) {

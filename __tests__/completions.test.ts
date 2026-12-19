@@ -85,6 +85,26 @@ describe("space", () => {
 
     expect(text()).toBe("We con ");
   });
+
+  test("does not accept a defined name when space follows its last letter right away", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "rewrite (x");
+    expect(popup(cm)).toContain("x_le_y");
+
+    await typeKeys(cm, "_ y", FAST_KEY_MS);
+
+    expect(text()).toBe("rewrite (x_ y");
+  });
+
+  test("does not accept a proof step when space follows its last letter right away", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "We con");
+    expect(popup(cm)).toContain("We conclude that (*statement*).");
+
+    await typeKeys(cm, "c ", FAST_KEY_MS);
+
+    expect(text()).toBe("We conc ");
+  });
 });
 
 describe("Tab and Enter", () => {
