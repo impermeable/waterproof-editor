@@ -50,6 +50,15 @@ describe("space", () => {
     expect(text()).toBe("α b");
   });
 
+  test("turns a symbol command into its symbol when space follows its last letter right away", async () => {
+    const { cm, text } = mountCell(completions);
+    await typeKeys(cm, "\\alp");
+
+    await typeKeys(cm, "h b", FAST_KEY_MS);
+
+    expect(text()).toBe("α b");
+  });
+
   test("prefers the symbol command that was typed exactly", async () => {
     const { cm, text } = mountCell(completions);
     await typeKeys(cm, "a \\to b");
@@ -131,6 +140,15 @@ describe("Tab and Enter", () => {
       expect(text()).toBe("By (lt_le_incl_R) we conclude that (x ≤ y).");
     },
   );
+
+  test("Tab completes a symbol command right after its last letter", async () => {
+    const { cm, text } = mountCell(completions, "x = ", 4);
+    await typeKeys(cm, "\\alp");
+    expect(popup(cm)).toContain("\\alpha");
+    cm.dispatch(cm.state.replaceSelection("h"), { userEvent: "input.type" });
+    press(cm, "Tab");
+    expect(text()).toBe("x = α");
+  });
 
   test("Enter completes a name chosen after asking for completions (Ctrl+Space)", async () => {
     const { cm, text } = mountCell(
