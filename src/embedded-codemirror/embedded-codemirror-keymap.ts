@@ -49,6 +49,7 @@ import {
 } from "@codemirror/state";
 import {
   acceptCompletion,
+  Completion,
   completionKeymap,
   completionStatus,
   currentCompletions,
@@ -61,14 +62,32 @@ import {
 // completion. Enter only accepts an entry picked with the arrow keys; Tab
 // accepts the picked entry or else the first one.
 
-/** Accepts the selected completion, or else the first one. */
+/**
+ * Accepts the selected completion, or else the first one.
+ * While some completions are still being looked up (with status "pending"), a \ symbol
+ * is accepted because no other source can offer a better match.
+ *  */
 export function acceptSelectedOrFirst(view: CodeMirror): boolean {
-  if (completionStatus(view.state) !== "active") return false;
+  if (completionStatus(view.state) === null) return false;
+  if (currentCompletions(view.state).length === 0) return false;
+  if (
+    completionStatus(view.state) === "pending" &&
+    !isSymbol(
+      currentCompletions(view.state)[selectedCompletionIndex(view.state) ?? 0],
+    )
+  )
+    return false;
   if (selectedCompletionIndex(view.state) === null) {
-    if (currentCompletions(view.state).length === 0) return false;
     view.dispatch({ effects: setSelectedCompletion(0) });
   }
   return acceptCompletion(view);
+}
+
+/**
+ * Checks whether a completion is a \ symbol
+ */
+function isSymbol(completion: Completion | undefined): boolean {
+  return completion?.commitCharacters?.includes(" ") ?? false;
 }
 
 /**
@@ -78,7 +97,6 @@ export function acceptSelectedOrFirst(view: CodeMirror): boolean {
  */
 function commitFirstSymbolOnSpace(view: CodeMirror): boolean {
   if (
-    completionStatus(view.state) === "active" &&
     selectedCompletionIndex(view.state) === null &&
     currentCompletions(view.state)[0]?.commitCharacters?.includes(" ")
   ) {
