@@ -156,6 +156,19 @@ test("Mapping.update node insert shifts lineStart of subsequent code blocks", ()
   expect(updatedTree.computeLineNumbers()).toStrictEqual([1, 4, 7]);
 });
 
+test("Mapping.update text deletion of a newline shifts lineStart of later code blocks back", () => {
+  // Document: ```coq\na\n\nb\n```\n```coq\nc\n```
+  // Two code blocks: first at line 1, second at line 6
+  const doc = "```coq\na\n\nb\n```\n```coq\nc\n```";
+  const blocks = parse(doc, { language: "coq" });
+  const mapping = new Mapping(blocks, 0, config, serializer);
+  const proseDoc = constructDocument(blocks);
+  expect(mapping.getMapping().computeLineNumbers()).toStrictEqual([1, 6]);
+  mapping.update(new ReplaceStep(2, 3, Slice.empty), proseDoc);
+  expect(mapping.getMapping().computeLineNumbers()).toStrictEqual([1, 5]);
+  sanityCheckTree(mapping.getMapping().root);
+});
+
 test("Mapping.update node insert in the middle shifts lineStart of later code blocks", () => {
   // Document: ```coq\nFirst\n```\n```coq\nSecond\n```
   // Two code blocks: first at line 1, second at line 4

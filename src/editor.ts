@@ -274,15 +274,6 @@ export class WaterproofEditor implements MessageHandlerEditor {
           }
         }
 
-        const lineDelta = tr.getMeta("lineDelta");
-        if (
-          lineDelta !== undefined &&
-          tr.steps.length === 1 &&
-          tr.steps[0] instanceof ReplaceStep
-        ) {
-          this._mapping?.updateLines(lineDelta, tr.steps[0].from);
-        }
-
         // Only update the state when we know that the transaction did not cause an error
         view.updateState(view.state.apply(tr));
 

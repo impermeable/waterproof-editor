@@ -11,3 +11,11 @@ export function typeFromStep(
     return OperationType.replace;
   }
 }
+
+export function countNewlines(s: string): number {
+  let count = 0;
+  for (const char of s) {
+    if (char === "\n") count++;
+  }
+  return count;
+}

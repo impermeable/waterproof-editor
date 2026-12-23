@@ -1,7 +1,7 @@
 import { Mapping } from "./mapping";
 import { ParsedStep, OperationType } from "./types";
 import { Tree, TreeNode } from "./Tree";
-import { typeFromStep } from "./helper-functions";
+import { typeFromStep, countNewlines } from "./helper-functions";
 import { ReplaceStep } from "prosemirror-transform";
 import { TextUpdateError, DocChange } from "../api";
 
@@ -42,7 +42,11 @@ export class TextUpdate {
   }
 
   /** This function is responsible for handling updates in prosemirror that happen exclusively as text edits and translating them to vscode text doc */
-  textUpdate(step: ReplaceStep, mapping: Mapping): ParsedStep {
+  textUpdate(
+    step: ReplaceStep,
+    mapping: Mapping,
+    replacedText: string,
+  ): ParsedStep {
     // Determine operation type
     const type = typeFromStep(step);
 
@@ -80,6 +84,8 @@ export class TextUpdate {
 
     const text = step.slice.content.firstChild?.text ?? "";
 
+    const newLines = countNewlines(text) - countNewlines(replacedText);
+
     const offset = getTextOffset(type, step);
 
     /** The resulting document change to document model */
@@ -108,6 +114,7 @@ export class TextUpdate {
         // This node is fully after the node in which we made the text update
         // We update all the ranges
         node.shiftOffsets(offset);
+        node.shiftLineStart(newLines);
       }
     });
 
