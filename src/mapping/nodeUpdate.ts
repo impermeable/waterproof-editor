@@ -1,7 +1,7 @@
 import { Tree, TreeNode } from "./Tree";
 import { OperationType, ParsedStep } from "./types";
 import { Mapping } from "./mapping";
-import { typeFromStep } from "./helper-functions";
+import { typeFromStep, countNewlines } from "./helper-functions";
 import {
   DocChange,
   DocumentSerializer,
@@ -13,14 +13,6 @@ import { makeNeighbors } from "../serialization/DocumentSerializer";
 import { WaterproofSchema } from "../schema";
 import { Node } from "prosemirror-model";
 import { ReplaceAroundStep, ReplaceStep } from "prosemirror-transform";
-
-function countNewlines(s: string): number {
-  let count = 0;
-  for (const char of s) {
-    if (char === "\n") count++;
-  }
-  return count;
-}
 
 export class NodeUpdate {
   // Store the tag configuration and serializer

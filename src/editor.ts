@@ -107,7 +107,7 @@ export class WaterproofEditor implements MessageHandlerEditor {
   // User operating system.
   private readonly _userOS;
 
-  private currentProseDiagnostics: Array<DiagnosticObjectProse>;
+  private currentProseDiagnostics: Array<DiagnosticObjectProse> = [];
 
   // @internal
   public get diagnosticsVersion() {
@@ -152,7 +152,6 @@ export class WaterproofEditor implements MessageHandlerEditor {
     private readonly initialThemeStyle: ThemeStyle,
   ) {
     this._editorElem = editorElement;
-    this.currentProseDiagnostics = [];
     this._editorConfig = config;
     this._serializer =
       config.serializer ?? new DefaultTagSerializer(config.tagConfiguration);
@@ -272,15 +271,6 @@ export class WaterproofEditor implements MessageHandlerEditor {
               return;
             }
           }
-        }
-
-        const lineDelta = tr.getMeta("lineDelta");
-        if (
-          lineDelta !== undefined &&
-          tr.steps.length === 1 &&
-          tr.steps[0] instanceof ReplaceStep
-        ) {
-          this._mapping?.updateLines(lineDelta, tr.steps[0].from);
         }
 
         // Only update the state when we know that the transaction did not cause an error

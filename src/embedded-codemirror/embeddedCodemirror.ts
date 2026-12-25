@@ -25,7 +25,7 @@ export class EmbeddedCodeMirrorEditor implements NodeView {
   public _getPos: () => number | undefined;
 
   // Whether the inner editor (the codemirror instance) is updating.
-  protected updating: boolean;
+  protected updating: boolean = false;
   // The inner codemirror editor view.
   protected _codemirror: CodeMirror | undefined;
   // The outer prosemirror editor view.
@@ -46,8 +46,6 @@ export class EmbeddedCodeMirrorEditor implements NodeView {
     this._outerView = view;
     this._getPos = getPos;
     this._schema = schema;
-    // Initialize other parameters to default value
-    this.updating = false;
   }
   // Don't know how to initialize this without it being a problem
   // @ts-expect-error TODO: Figure out how to initialize, or use option.
@@ -225,7 +223,6 @@ export class EmbeddedCodeMirrorEditor implements NodeView {
       //..then we get the currnt transaction
       const tr = this._outerView.state.tr;
 
-      const lineDelta = update.state.doc.lines - update.startState.doc.lines;
       update.changes.iterChanges((fromA, toA, fromB, toB, text) => {
         //..iterate over all changes and create text changes in the outer editor.
         if (text.length) {
@@ -242,7 +239,6 @@ export class EmbeddedCodeMirrorEditor implements NodeView {
         // Some edits (e.g. toggle comment) are represented as multiple inserts/replaces.
         offset += toB - fromB - (toA - fromA);
       });
-      if (lineDelta !== 0) tr.setMeta("lineDelta", lineDelta);
       this.applySelection(tr, TextSelection.create(tr.doc, selFrom, selTo));
       this._outerView.dispatch(tr);
     }

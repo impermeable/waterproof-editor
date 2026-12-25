@@ -8,7 +8,6 @@ import {
   DocumentSerializer,
   MappingError,
   TagConfiguration,
-  TextUpdateError,
   WrappingDocChange,
 } from "../api";
 import { WaterproofSchema } from "../schema";
@@ -115,24 +114,6 @@ export class Mapping {
     return this.tree.computeLineNumbers();
   }
 
-  public updateLines(lineDelta: number, from: number): void {
-    const targetCell: TreeNode | null = this.tree.findNodeByProsePos(from);
-    if (targetCell === null)
-      throw new TextUpdateError(" Target cell is not in mapping!!! ");
-    const target = {
-      prosemirrorStart: targetCell.prosemirrorStart,
-      prosemirrorEnd: targetCell.prosemirrorEnd,
-    };
-    this.tree.traverseDepthFirst((node: TreeNode) => {
-      if (
-        node.prosemirrorStart > target.prosemirrorStart &&
-        node.prosemirrorEnd > target.prosemirrorEnd
-      ) {
-        node.shiftLineStart(lineDelta);
-      }
-    });
-  }
-
   /**
    * Resets the internally-evolved document to null so the next transaction
    * starts fresh from the document passed by the caller.
@@ -178,7 +159,8 @@ export class Mapping {
 
     // Parse the step into a text document change
     if (step instanceof ReplaceStep && isText) {
-      result = this.textUpdate.textUpdate(step, this);
+      const replacedText = currentDoc?.textBetween(step.from, step.to) ?? "";
+      result = this.textUpdate.textUpdate(step, this, replacedText);
     } else {
       // A structural (node-level) update may remove nodes from the tree, leaving
       // any cached TextUpdate node as a stale orphan. Invalidate before delegating.

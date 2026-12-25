@@ -34,6 +34,43 @@ function findFirstCodeNode(root: TreeNode): TreeNode | null {
   return found;
 }
 
+test("ReplaceStep isert - new line shifts the start line of blocks below", () => {
+  const blocks = [
+    new CodeBlock("a", { from: 0, to: 13 }, { from: 7, to: 8 }, 1),
+    new MarkdownBlock("text", { from: 13, to: 17 }, { from: 13, to: 17 }, 3),
+    new CodeBlock("b", { from: 17, to: 30 }, { from: 24, to: 25 }, 4),
+  ];
+  const mapping = createMapping(blocks);
+  const before = mapping.getMapping().computeLineNumbers();
+  const slice: Slice = new Slice(
+    Fragment.from(WaterproofSchema.text("\n\n")),
+    0,
+    0,
+  );
+  const step = new ReplaceStep(2, 2, slice);
+  const { newTree } = new TextUpdate().textUpdate(step, mapping, "");
+  expect(newTree.computeLineNumbers()).toStrictEqual([
+    before[0],
+    before[1] + 2,
+  ]);
+});
+
+test("ReplaceStep delete — removed newlines shift the line start of later blocks back", () => {
+  const blocks = [
+    new CodeBlock("a\n\n", { from: 0, to: 15 }, { from: 7, to: 10 }, 1),
+    new MarkdownBlock("text", { from: 15, to: 19 }, { from: 15, to: 19 }, 5),
+    new CodeBlock("b", { from: 19, to: 32 }, { from: 26, to: 27 }, 6),
+  ];
+  const mapping = createMapping(blocks);
+  const before = mapping.getMapping().computeLineNumbers();
+  const step = new ReplaceStep(3, 5, Slice.empty);
+  const { newTree } = new TextUpdate().textUpdate(step, mapping, "\n\n");
+  expect(newTree.computeLineNumbers()).toStrictEqual([
+    before[0],
+    before[1] - 2,
+  ]);
+});
+
 test("ReplaceStep insert — inserts text into a block", () => {
   const blocks = [
     new MarkdownBlock("Hello", { from: 0, to: 5 }, { from: 0, to: 5 }, 0),
@@ -47,7 +84,7 @@ test("ReplaceStep insert — inserts text into a block", () => {
   const step: ReplaceStep = new ReplaceStep(6, 6, slice);
   console.log("here is the step", step);
   const textUpdate = new TextUpdate();
-  const { newTree, result } = textUpdate.textUpdate(step, mapping);
+  const { newTree, result } = textUpdate.textUpdate(step, mapping, "");
 
   sanityCheckTree(newTree.root);
 
@@ -85,7 +122,7 @@ test("ReplaceStep insert — inserts text in the middle of a block", () => {
   );
   const step: ReplaceStep = new ReplaceStep(7, 7, slice);
   const textUpdate = new TextUpdate();
-  const { newTree, result } = textUpdate.textUpdate(step, mapping);
+  const { newTree, result } = textUpdate.textUpdate(step, mapping, "");
 
   sanityCheckTree(newTree.root);
 
@@ -111,7 +148,7 @@ test("ReplaceStep delete — deletes part of a block", () => {
   const mapping = createMapping([helloWorldMarkdownBlock]);
   const step: ReplaceStep = new ReplaceStep(7, 12, Slice.empty);
   const textUpdate = new TextUpdate();
-  const { newTree, result } = textUpdate.textUpdate(step, mapping);
+  const { newTree, result } = textUpdate.textUpdate(step, mapping, "world");
 
   sanityCheckTree(newTree.root);
 
@@ -141,7 +178,7 @@ test("ReplaceStep replace — replaces part of a block", () => {
   );
   const step: ReplaceStep = new ReplaceStep(7, 12, slice);
   const textUpdate = new TextUpdate();
-  const { newTree, result } = textUpdate.textUpdate(step, mapping);
+  const { newTree, result } = textUpdate.textUpdate(step, mapping, "world");
 
   sanityCheckTree(newTree.root);
 
@@ -207,7 +244,7 @@ test("ReplaceStep insert — nested code inside input shifts wrapper and later b
   const step: ReplaceStep = new ReplaceStep(insertPos, insertPos, slice);
 
   const textUpdate = new TextUpdate();
-  const { newTree, result } = textUpdate.textUpdate(step, mapping);
+  const { newTree, result } = textUpdate.textUpdate(step, mapping, "");
 
   sanityCheckTree(newTree.root);
 
