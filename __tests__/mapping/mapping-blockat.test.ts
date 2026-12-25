@@ -1,20 +1,6 @@
-import { Block } from "../../src/document";
-import { Mapping } from "../../src/mapping";
 import { configuration, parse } from "../../src/markdown-defaults";
-import { WaterproofSchema } from "../../src/schema";
-import { Node as ProseNode } from "prosemirror-model";
 import { DefaultTagSerializer } from "../../src/serialization/DocumentSerializer";
-
-function root(childNodes: ProseNode[]) {
-  return WaterproofSchema.nodes.doc.create({}, childNodes);
-}
-
-function constructDocument(blocks: Block[]): ProseNode {
-  const documentContent: ProseNode[] = blocks.map((block) =>
-    block.toProseMirror(),
-  );
-  return root(documentContent);
-}
+import { constructDocAndMapping } from "../../src/constructFromDocString";
 
 test("BlockAt with simple .mv file", () => {
   const doc =
@@ -22,13 +8,13 @@ test("BlockAt with simple .mv file", () => {
 
   const blocks = parse(doc, { language: "coq" });
 
-  const mapping = new Mapping(
+  const [proseDoc, mapping] = constructDocAndMapping(
     blocks,
     0,
     configuration("coq"),
     new DefaultTagSerializer(configuration("coq")),
   );
-  const proseDoc = constructDocument(blocks);
+
   const tree = mapping.getMapping();
 
   tree.traverseDepthFirst((treeNode) => {
@@ -611,13 +597,13 @@ Qed.
 `;
   const blocks = parse(tutorial, { language: "coq" });
 
-  const mapping = new Mapping(
+  const [proseDoc, mapping] = constructDocAndMapping(
     blocks,
     0,
     configuration("coq"),
     new DefaultTagSerializer(configuration("coq")),
   );
-  const proseDoc = constructDocument(blocks);
+
   const tree = mapping.getMapping();
 
   tree.traverseDepthFirst((treeNode) => {

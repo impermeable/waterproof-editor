@@ -1,41 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { Tree, TreeNode } from "../src/mapping";
-
-function fromJSON(json: any): Tree {
-  const parseNode = (obj: any): TreeNode => {
-    const node = new TreeNode(
-      obj.type,
-      obj.innerRange,
-      obj.range,
-      obj.title,
-      obj.prosemirrorStart,
-      obj.prosemirrorEnd,
-      obj.pmRange,
-      obj.lineStart,
-    );
-    if (obj.children && Array.isArray(obj.children)) {
-      for (const childObj of obj.children) {
-        node.addChild(parseNode(childObj));
-      }
-    }
-    return node;
-  };
-  const rootObj = json.root;
-  const tree = new Tree(
-    rootObj.type,
-    rootObj.innerRange,
-    rootObj.range,
-    rootObj.title,
-    rootObj.prosemirrorStart,
-    rootObj.prosemirrorEnd,
-    rootObj.pmRange,
-    rootObj.lineStart,
-  );
-  for (const childObj of rootObj.children) {
-    tree.root.addChild(parseNode(childObj));
-  }
-  return tree;
-}
+import { Tree, TreeNode } from "../../src/mapping";
+import { BoundaryResolutionStrategy } from "../../src/mapping/types";
+import { fromJSON } from "./util";
 
 // TODO: Update the trees, add where the tree came from and test line number logic.
 const treeJSON = {
@@ -405,7 +371,7 @@ test("traverseDepthFirst visits all nodes depth-first", () => {
 
   // root ("") -> markdown -> input -> newline -> code -> newline
   expect(visited).toEqual([
-    "",
+    "root",
     "markdown",
     "input",
     "newline",
@@ -428,17 +394,17 @@ test("findNodeByOriginalPosition finds deepest node at position", () => {
   const tree = fromJSON(treeJSON);
 
   // Position 2 is within the first markdown (contentRange 0-4)
-  const node = tree.findNodeByOriginalPosition(2);
+  const node = tree.findNodeByTextOffset(2);
   expect(node).not.toBeNull();
   expect(node?.type).toBe("markdown");
 
   // Position 20 is within the first code (contentRange 12-31)
-  const node2 = tree.findNodeByOriginalPosition(20);
+  const node2 = tree.findNodeByTextOffset(20);
   expect(node2).not.toBeNull();
   expect(node2?.type).toBe("code");
 
   // Position 50 is within the second code (contentRange 43-66)
-  const node3 = tree.findNodeByOriginalPosition(50);
+  const node3 = tree.findNodeByTextOffset(50);
   expect(node3).not.toBeNull();
   expect(node3?.type).toBe("code");
 });
@@ -447,7 +413,7 @@ test("findNodeByOriginalPosition finds nested node", () => {
   const tree = fromJSON(secondTreeJSON);
 
   // Position 30 is inside code within input (code contentRange 24-43)
-  const node = tree.findNodeByOriginalPosition(30);
+  const node = tree.findNodeByTextOffset(30);
   expect(node).not.toBeNull();
   expect(node?.type).toBe("code");
 });
@@ -501,44 +467,38 @@ test("nodesInProseRange returns only top-level nodes in range, not their childre
   // With the fix: only [container] is returned — the children travel with
   // their parent; callers must not double-process them.
   const tree = new Tree(
-    "",
     { from: 0, to: 20 },
     { from: 0, to: 20 },
-    "",
-    0,
-    19,
     { from: 0, to: 20 },
     0,
+    [],
   );
   const container = new TreeNode(
     "container",
     { from: 1, to: 9 },
     { from: 0, to: 10 },
-    "",
-    1,
-    9,
+    null,
     { from: 0, to: 10 },
     0,
+    [],
   );
   const child1 = new TreeNode(
     "markdown",
     { from: 2, to: 4 },
     { from: 1, to: 5 },
-    "",
-    2,
-    4,
+    null,
     { from: 1, to: 5 },
     0,
+    [],
   );
   const child2 = new TreeNode(
     "markdown",
     { from: 6, to: 8 },
     { from: 5, to: 9 },
-    "",
-    6,
-    8,
+    null,
     { from: 5, to: 9 },
     0,
+    [],
   );
   container.addChild(child1);
   container.addChild(child2);
@@ -547,11 +507,10 @@ test("nodesInProseRange returns only top-level nodes in range, not their childre
     "markdown",
     { from: 11, to: 19 },
     { from: 10, to: 20 },
-    "",
-    11,
-    19,
+    null,
     { from: 10, to: 20 },
     0,
+    [],
   );
   tree.root.addChild(container);
   tree.root.addChild(sibling);
@@ -562,4 +521,108 @@ test("nodesInProseRange returns only top-level nodes in range, not their childre
   // If the bug is present, result.length would be 3.
   expect(result.length).toBe(1);
   expect(result[0]).toBe(container);
+});
+
+test("findNodeByProsePos handles outer boundaries with no neighbor sibling", () => {
+  // Tree structure:
+  //   root        pmRange {0, 20}
+  //     firstNode pmRange {0, 10}
+  //     lastNode  pmRange {10, 20}
+  const firstNode = new TreeNode(
+    "markdown",
+    { from: 0, to: 10 },
+    { from: 0, to: 10 },
+    null,
+    { from: 0, to: 10 },
+    0,
+    [],
+  );
+  const lastNode = new TreeNode(
+    "code",
+    { from: 10, to: 20 },
+    { from: 10, to: 20 },
+    null,
+    { from: 10, to: 20 },
+    0,
+    [],
+  );
+  const tree = new Tree(
+    { from: 0, to: 20 },
+    { from: 0, to: 20 },
+    { from: 0, to: 20 },
+    0,
+    [firstNode, lastNode],
+  );
+
+  // Left edge of firstNode (mid === 0) with a Left BoundaryResolutionStrategy
+  // no previous sibling exists, so we stay on firstNode.
+  expect(tree.findNodeByProsePos(0, BoundaryResolutionStrategy.Left)).toBe(
+    firstNode,
+  );
+
+  // Right edge of lastNode (mid === length - 1) with a Right BoundaryResolutionStrategy
+  // no next sibling exists, so we stay on lastNode.
+  expect(tree.findNodeByProsePos(20, BoundaryResolutionStrategy.Right)).toBe(
+    lastNode,
+  );
+});
+
+test("findNodeByProsePos length == 1", () => {
+  // Tree structure:
+  //   root        pmRange {0, 10}
+  //     child     pmRange {1, 9}
+  const child = new TreeNode(
+    "markdown",
+    { from: 1, to: 9 },
+    { from: 1, to: 9 },
+    null,
+    { from: 1, to: 9 },
+    0,
+    [],
+  );
+  const tree = new Tree(
+    { from: 0, to: 10 },
+    { from: 0, to: 10 },
+    { from: 0, to: 10 },
+    0,
+    [child],
+  );
+
+  expect(tree.findNodeByProsePos(1, BoundaryResolutionStrategy.Left)).toBe(
+    child,
+  );
+  expect(tree.findNodeByProsePos(1, BoundaryResolutionStrategy.Right)).toBe(
+    child,
+  );
+
+  expect(tree.findNodeByProsePos(9, BoundaryResolutionStrategy.Left)).toBe(
+    child,
+  );
+  expect(tree.findNodeByProsePos(9, BoundaryResolutionStrategy.Right)).toBe(
+    child,
+  );
+
+  const expected = new TreeNode(
+    "root",
+    { from: 0, to: 10 },
+    { from: 0, to: 10 },
+    null,
+    { from: 0, to: 10 },
+    0,
+    [child],
+  );
+
+  expect(
+    tree.findNodeByProsePos(0, BoundaryResolutionStrategy.Left),
+  ).toStrictEqual(expected);
+  expect(
+    tree.findNodeByProsePos(0, BoundaryResolutionStrategy.Right),
+  ).toStrictEqual(expected);
+
+  expect(
+    tree.findNodeByProsePos(10, BoundaryResolutionStrategy.Left),
+  ).toStrictEqual(expected);
+  expect(
+    tree.findNodeByProsePos(10, BoundaryResolutionStrategy.Right),
+  ).toStrictEqual(expected);
 });

@@ -83,7 +83,6 @@ export class NodeUpdate {
   ): ParsedStep {
     // Determine operation type
     const type = typeFromStep(step);
-    console.log("In doReplaceStep, operation type:", type);
     switch (type) {
       case OperationType.insert:
         return this.replaceInsert(
@@ -222,6 +221,7 @@ export class NodeUpdate {
         // This node starts at or after the insertion position (sibling)
         thisNode.shiftOffsets(textOffset, proseOffset);
         thisNode.shiftLineStart(lineDelta);
+        tree.invalidateLinenumberCache();
       }
     });
     // The root always contains the insertion
@@ -230,6 +230,10 @@ export class NodeUpdate {
     // Add the nodes to the parent node. We do this later so that updating in the step
     // before does not affect the positions of the nodes we are adding
     nodes.forEach((n) => parent.addChild(n));
+
+    // Invalidate the linenumber cache as the inserted node could be a code cell
+    tree.invalidateLinenumberCache();
+
     return { result: docChange, newTree: tree };
   }
 
@@ -245,11 +249,10 @@ export class NodeUpdate {
         "newline",
         { from: startOrig, to: startOrig + 1 },
         { from: startOrig, to: startOrig + 1 },
-        "",
-        startProse,
-        startProse,
+        null,
         { from: startProse, to: startProse + node.nodeSize },
         0,
+        [],
       );
     }
     // Shortcut for text nodes
@@ -258,11 +261,10 @@ export class NodeUpdate {
         "text",
         { from: startOrig, to: startOrig + node.nodeSize },
         { from: startOrig, to: startOrig + node.nodeSize },
-        "",
-        startProse,
-        startProse + node.nodeSize,
+        null,
         { from: startProse, to: startProse + node.nodeSize },
         0,
+        [],
       );
     }
 
@@ -270,7 +272,7 @@ export class NodeUpdate {
       ? node.attrs.title
       : node.attrs.name
         ? node.attrs.name
-        : "";
+        : null;
     const [openTagForNode, closeTagForNode] = this.nodeNameToTagPair(
       node.type.name,
       nodeTitle,
@@ -287,10 +289,9 @@ export class NodeUpdate {
       { from: startOrig + openTagForNode.length, to: 0 }, // inner range
       { from: startOrig, to: 0 }, // full range
       nodeTitle, // title
-      startProse + 1,
-      0, // prosemirror start, end
       { from: startProse, to: 0 },
       lineStart,
+      [],
     );
 
     let childOffsetOriginal = startOrig + openTagForNode.length;
@@ -332,7 +333,6 @@ export class NodeUpdate {
     // Now fill in the to positions for innerRange and range
     treeNode.contentRange.to = childOffsetOriginal;
     treeNode.tagRange.to = childOffsetOriginal + closeTagForNode.length;
-    treeNode.prosemirrorEnd = childOffsetProse;
     treeNode.pmRange.to = childOffsetProse + 1;
     return treeNode;
   }
@@ -420,6 +420,7 @@ export class NodeUpdate {
         // This node comes entirely after the deleted range.
         thisNode.shiftOffsets(-originalRemovedLength, -proseRemovedLength);
         thisNode.shiftLineStart(-deletedNewlines);
+        tree.invalidateLinenumberCache();
       }
     });
     tree.root.shiftCloseOffsets(-originalRemovedLength, -proseRemovedLength);
@@ -452,7 +453,7 @@ export class NodeUpdate {
 
     const [wrappedOpenTag, wrappedCloseTag] = this.nodeNameToTagPair(
       wrapperNode.type,
-      wrapperNode.title,
+      wrapperNode.title ?? undefined,
     );
 
     // We remove the wrapper node from the tree
@@ -494,6 +495,7 @@ export class NodeUpdate {
         // Node entirely after the wrapper: shift all offsets.
         thisNode.shiftOffsets(tagTextOffset, tagProseOffset);
         thisNode.shiftLineStart(-removedNewlines);
+        tree.invalidateLinenumberCache();
       }
     });
 
@@ -509,6 +511,7 @@ export class NodeUpdate {
         // The open tag may contain newlines that were counted towards lineStart
         // when wrapping happened; subtract them now.
         subNode.shiftLineStart(-countNewlines(wrappedOpenTag));
+        tree.invalidateLinenumberCache();
       });
       // add to the parent of the wrapper node
       wrapperParent.addChild(n);
@@ -550,14 +553,17 @@ export class NodeUpdate {
     }
 
     // If we are wrapping in a hint node we need to have a title attribute; container uses name attribute
-    const title: string =
+    const title: string | null =
       insertedNodeType === "hint"
         ? wrappingNode.attrs.title
         : insertedNodeType === "container"
           ? wrappingNode.attrs.name
-          : "";
+          : null;
     // Get the tags for the wrapping node
-    const [openTag, closeTag] = this.nodeNameToTagPair(insertedNodeType, title);
+    const [openTag, closeTag] = this.nodeNameToTagPair(
+      insertedNodeType,
+      title ?? undefined,
+    );
 
     // The step includes a range of nodes that are wrapped. We use the mapping
     // to find the node at gapFrom (the first one being wrapped) and the node
@@ -617,10 +623,9 @@ export class NodeUpdate {
       { from: positions.startFrom + openTag.length, to: contentEnd }, // inner range
       { from: positions.startFrom, to: tagEnd }, // full range
       title,
-      positions.proseStart + 1,
-      positions.proseEnd + 1, // prosemirror start, end
       { from: positions.proseStart, to: positions.proseEnd + 2 }, // pmRange
       0,
+      [],
     );
 
     // We need to find the parent of the first node being wrapped
@@ -653,6 +658,7 @@ export class NodeUpdate {
         // Node entirely after the wrapped range: shift all offsets.
         thisNode.shiftOffsets(openTag.length + closeTag.length, 2);
         thisNode.shiftLineStart(openTagLines + closeTagLines);
+        tree.invalidateLinenumberCache();
       }
     });
 
@@ -665,6 +671,7 @@ export class NodeUpdate {
       n.traverseDepthFirst((subNode) => {
         subNode.shiftOffsets(openTag.length, 1);
         subNode.shiftLineStart(openTagLines);
+        tree.invalidateLinenumberCache();
       });
       newNode.addChild(n);
     });
