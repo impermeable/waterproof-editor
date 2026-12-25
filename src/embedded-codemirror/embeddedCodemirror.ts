@@ -25,7 +25,7 @@ export class EmbeddedCodeMirrorEditor implements NodeView {
   public _getPos: () => number | undefined;
 
   // Whether the inner editor (the codemirror instance) is updating.
-  protected updating: boolean;
+  protected updating: boolean = false;
   // The inner codemirror editor view.
   protected _codemirror: CodeMirror | undefined;
   // The outer prosemirror editor view.
@@ -46,8 +46,6 @@ export class EmbeddedCodeMirrorEditor implements NodeView {
     this._outerView = view;
     this._getPos = getPos;
     this._schema = schema;
-    // Initialize other parameters to default value
-    this.updating = false;
   }
   // Don't know how to initialize this without it being a problem
   // @ts-expect-error TODO: Figure out how to initialize, or use option.

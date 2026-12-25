@@ -107,7 +107,7 @@ export class WaterproofEditor implements MessageHandlerEditor {
   // User operating system.
   private readonly _userOS;
 
-  private currentProseDiagnostics: Array<DiagnosticObjectProse>;
+  private currentProseDiagnostics: Array<DiagnosticObjectProse> = [];
 
   // @internal
   public get diagnosticsVersion() {
@@ -152,7 +152,6 @@ export class WaterproofEditor implements MessageHandlerEditor {
     private readonly initialThemeStyle: ThemeStyle,
   ) {
     this._editorElem = editorElement;
-    this.currentProseDiagnostics = [];
     this._editorConfig = config;
     this._serializer =
       config.serializer ?? new DefaultTagSerializer(config.tagConfiguration);
