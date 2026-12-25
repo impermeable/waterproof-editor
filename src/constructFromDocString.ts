@@ -115,11 +115,15 @@ function treeNodeForBlock(
   size: number,
   childNodes: TreeNode[],
 ): TreeNode {
-  const title = typeguards.isHintBlock(block)
-    ? block.title
-    : typeguards.isContainerBlock(block)
-      ? block.name
-      : null;
+  const title = (() => {
+    if (typeguards.isHintBlock(block)) {
+      return block.title;
+    } else if (typeguards.isContainerBlock(block)) {
+      return block.name;
+    } else {
+      return null;
+    }
+  })();
 
   const node = new TreeNode(
     block.type,
